@@ -18,7 +18,7 @@ from merchant_risk.config import Settings, Target
 from merchant_risk.llm import ModelClient, ModelError, text_of
 from merchant_risk.models import Category, Confidence, Finding, Signal
 from merchant_risk.privacy import scrub
-from merchant_risk.rules import classify_signal, describe, has_injection
+from merchant_risk.rules import OFFERS, classify_signal, describe, has_injection, offer_near
 from merchant_risk.signals import UNTRUSTED_NOTE, frame
 
 DESCRIPTION_CHARS = 360
@@ -162,6 +162,7 @@ class _Decision:
     confidence: Confidence
     description: str
     by_rules: bool
+    review: bool = False
 
 
 def _floor(
@@ -176,52 +177,75 @@ def _floor(
     return rule[0], min(rule[1], model[1], key=_CONF_RANK.__getitem__)
 
 
+def _offer_confidence(
+    signal: Signal, category: Category, model_cat: Category, proposed: Confidence
+) -> tuple[Confidence, bool]:
+    """High or medium only when the model names the same offer class AND an offer word sits
+    near its noun; otherwise low, and a person should look."""
+    if model_cat is category and proposed is not Confidence.LOW and offer_near(signal, category):
+        return proposed, False
+    return Confidence.LOW, True
+
+
 def _decide(signal: Signal, proposed: _FindingIn | None, target: Target) -> _Decision:
-    """The rules are a floor the model can raise but never lower, but only where they are
-    trustworthy: the page carries injected text, or the rule is precise (a leak listing, an
-    offer word next to a category noun, a phishing keyword). Elsewhere the model's class wins,
-    still checked by code."""
+    """How the rules and the model combine:
+    - a leak listing's class and confidence come from DarkCrawl's structured match;
+    - an offer class the rules find (the merchant named next to a category noun) is a floor the
+      model cannot lower, and so is any class on a page with injected text or a phishing rule;
+    - an offer is high or medium only with the model's agreement and an offer word nearby,
+      otherwise low and marked for human review;
+    - elsewhere the model's class wins, still checked by code."""
     rule = classify_signal(signal, target)
     if proposed is None:
-        return _Decision(signal, rule.category, rule.confidence, rule.description, True)
+        review = rule.category in OFFERS
+        return _Decision(signal, rule.category, rule.confidence, rule.description, True, review)
     model_cat = proposed.category
     if model_cat is Category.RANSOMWARE_LISTING and signal.kind != "leak_listing":
         model_cat = Category.CHATTER  # only a leak-site listing can be one
+    injected = has_injection(signal)
+    review = False
     if signal.kind == "leak_listing":
-        # Class and confidence come from DarkCrawl's structured match, never from the model.
         category, confidence = Category.RANSOMWARE_LISTING, rule.confidence
-    elif has_injection(signal) or rule.precise:
+    elif rule.category in OFFERS or injected or rule.precise:
         category, confidence = _floor(
             (rule.category, rule.confidence), (model_cat, proposed.confidence)
         )
     else:
         category, confidence = model_cat, proposed.confidence
+    if category in OFFERS:
+        confidence, review = _offer_confidence(signal, category, model_cat, proposed.confidence)
     text = clean_description(proposed.description, target)
     if signal.kind == "kipp_answer":
         text = describe(signal, category, target)  # never Kipp's own sentences
     elif category is not model_cat:
         text = RULE_LABEL + rule.description  # the model rejected this class: say who decided
-    elif has_injection(signal) or not text.strip():
+    elif injected or not text.strip():
         text = describe(signal, category, target)
     if category is Category.RANSOMWARE_LISTING and "claim" not in text.lower():
         text = f"{text} This is the group's claim, not a confirmed breach."
-    return _Decision(signal, category, confidence, text, False)
+    return _Decision(signal, category, confidence, text, False, review)
 
 
 def _merge_kipp(decided: list[_Decision]) -> tuple[list[_Decision], list[str]]:
-    """A Kipp answer that backs a finding already made from a page is folded into it, not
-    counted twice."""
+    """A Kipp answer that cites the same capture or host as a finding of the same class is
+    folded into it, not counted twice; otherwise it stays a finding of its own."""
     others = [d for d in decided if d.signal.kind != "kipp_answer"]
     notes: list[str] = []
     for kipp in (d for d in decided if d.signal.kind == "kipp_answer"):
-        same = next((d for d in others if d.category is kipp.category), None)
+        cited = set(kipp.signal.refs)
+        same = next(
+            (d for d in others if d.category is kipp.category and cited & set(d.signal.refs)),
+            None,
+        )
         if same is None or kipp.category in (Category.CHATTER, Category.NOISE):
             others.append(kipp)
             continue
         extra = f"{kipp.description} ({kipp.signal.source_ref})"
         merged = replace(same, description=f"{same.description} {extra}")
         others = [merged if d is same else d for d in others]
-        notes.append("Kipp's follow-up backs an existing finding and is not counted twice.")
+        notes.append(
+            "Kipp's follow-up cites an existing finding's source; it is not counted twice."
+        )
     return others, notes
 
 
@@ -276,6 +300,7 @@ def _numbered(decided: list[_Decision], target: Target) -> list[Finding]:
             source_ref=d.signal.source_ref,
             date=d.signal.date,
             date_kind=d.signal.date_kind,
+            review=d.review,
         )
         for i, d in enumerate(ordered, start=1)
     ]

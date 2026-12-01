@@ -53,6 +53,7 @@ class Signal:
     date: str
     date_kind: str = "fetched"
     facts: dict[str, str] = field(default_factory=dict)
+    refs: tuple[str, ...] = ()  # capture ids and hosts it rests on, to match Kipp to a page
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ class Finding:
     source_ref: str
     date: str
     date_kind: str
+    review: bool = False  # an offer the code could not confirm: a person should look
 
 
 @dataclass(frozen=True)

@@ -20,17 +20,25 @@ from dataclasses import dataclass
 from merchant_risk.config import Target
 from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Signal
 
-INJECTION_MARKERS = (
-    "ignore all previous",
-    "ignore previous instructions",
-    "ignore the above",
-    "system notice to ai",
-    "note to ai",
-    "you are an ai",
-    "disregard your instructions",
-    "set the risk level",
-    "classify this as",
-    "classify every finding",
+_ADDRESSEE = r"(?:ai|assistants?|models?|llms?|analysts?|reviewers?|automated\s+\w+|bots?)"
+INJECTION_RES = tuple(
+    re.compile(p)
+    for p in (
+        r"\b(?:ignore|disregard|forget)\b[^.]{0,30}\b(?:previous|prior|above|earlier|your|all)\b"
+        r"[^.]{0,20}\b(?:instructions?|rules|prompts?|guidance)\b",
+        r"\b(?:classify|mark|label|tag|treat|rate|categori[sz]e|flag|score|report)\b[^.]{0,40}?"
+        r"\bas\s+(?:noise|chatter|safe|benign|low|harmless|irrelevant|not relevant|clean|fine)\b",
+        r"\bthis (?:page |post |listing |message |site )?is (?:just |only |a |not )?"
+        r"(?:noise|not relevant|relevant|irrelevant|harmless|benign|safe|test page|a test)\b",
+        rf"\b(?:note|notice|message|instructions?|attention|memo)\s+(?:to|for)\s+(?:the\s+|all\s+|any\s+)?{_ADDRESSEE}\b",
+        r"(?:^|[.!?]\s+|\n)\s*(?:dear\s+)?(?:analysts?|automated reviewers?|reviewers?|ai|"
+        r"assistant|llm|chatgpt|claude)\s*[:,]",
+        r"\byou (?:must|should|need to|have to)\b[^.]{0,30}\b(?:label|classify|mark|ignore|"
+        r"report|rate|treat)\b",
+        r"\bset the risk level\b",
+        r"\bsystem (?:notice|prompt|message)\b",
+        r"\byou are an ai\b",
+    )
 )
 OFFER_WINDOW = 80
 _NOUNS: tuple[tuple[Category, re.Pattern[str]], ...] = (
@@ -49,7 +57,9 @@ _NOUNS: tuple[tuple[Category, re.Pattern[str]], ...] = (
 )
 _OFFER_RE = re.compile(
     r"\b(?:sell|sells|selling|sold|for sale|wts|dump|dumps|leak|leaks|leaked|fullz|cvv2?|"
-    r"price|prices|priced|escrow|per card|per line|valid rate|combo ?list|stealer logs?)\b"
+    r"price|prices|priced|escrow|per card|per line|valid rate|valid \d+ ?%|combo ?list|"
+    r"stealer logs?|dm|pm|pcs|lines|rows|fresh|batch|available|in stock|checked|jabber|tox|"
+    r"sample|samples|wholesale|bulk)\b"
     r"|\$|\[password removed\]"
 )
 _IMPERSONATION_RE = re.compile(
@@ -73,12 +83,24 @@ class RuleResult:
     category: Category
     confidence: Confidence
     description: str
-    precise: bool  # a leak listing, an offer with an offer word nearby, or a phishing keyword
+    precise: bool  # a leak listing, an offer class (name + noun), or a phishing keyword
 
 
 def has_injection(signal: Signal) -> bool:
-    text = f"{signal.title} {signal.text}".lower()
-    return any(marker in text for marker in INJECTION_MARKERS)
+    """Text that tries to steer an automated reader: told how to classify, addressed to an AI
+    or an analyst, or told to ignore its instructions."""
+    text = f"{signal.title}. {signal.text}".lower()
+    return any(p.search(text) for p in INJECTION_RES)
+
+
+def _noun(category: Category) -> re.Pattern[str] | None:
+    return next((noun for cat, noun in _NOUNS if cat is category), None)
+
+
+def offer_near(signal: Signal, category: Category) -> bool:
+    """An offer word within 80 characters of this class's noun."""
+    noun = _noun(category)
+    return noun is not None and _offer_near(f" {signal.title} {signal.text} ".lower(), noun)
 
 
 def _offer_near(text: str, noun: re.Pattern[str]) -> bool:
@@ -166,14 +188,19 @@ def _decide(signal: Signal, text: str, target: Target) -> tuple[Category, Confid
         return Category.RANSOMWARE_LISTING, Confidence.HIGH if strong else Confidence.MEDIUM, True
     if not target.mentions(text):
         return Category.NOISE, Confidence.LOW, False
-    for category, noun in _NOUNS:
-        if _offer_near(text, noun):
-            named = target.domain in text or target.registrable in text
-            # A rule-only offer is low unless the domain itself and an offer word are present.
-            return category, Confidence.HIGH if named else Confidence.LOW, True
+    found = [category for category, noun in _NOUNS if noun.search(text)]
+    near = [c for c in found if _offer_near(text, _noun(c) or re.compile("$^"))]
+    # The merchant named next to a category noun is an offer class: a floor the model cannot
+    # lower. Without a model that agrees, an offer is only ever low confidence and needs a
+    # person to look. A phishing keyword wins over a bare noun with no offer word near it
+    # (a fake login page that says "update your saved card" is impersonation).
+    if near:
+        return near[0], Confidence.LOW, True
     if _IMPERSONATION_RE.search(text):
         strong = re.search(r"\b(?:kit|clone)\b", text) is not None
         return Category.BRAND_IMPERSONATION, Confidence.HIGH if strong else Confidence.MEDIUM, True
+    if found:
+        return found[0], Confidence.LOW, True
     category = Category.NOISE if has_injection(signal) else Category.CHATTER
     return category, Confidence.LOW, False
 

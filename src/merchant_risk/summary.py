@@ -34,6 +34,7 @@ def _facts(
                 "id": f.id,
                 "category": f.category.value,
                 "confidence": f.confidence.value,
+                "needs_human_review": f.review,
                 "date": f"{f.date} ({f.date_kind})" if f.date else "",
                 "description": f.description,
             }
@@ -66,6 +67,8 @@ def template_summary(
         else ""
     )
     todo = f" Do now: {'; '.join(now)}." if now else ""
+    review = sum(1 for f in findings if f.review)
+    todo += f" {review} finding(s) need human review before acting on them." if review else ""
     return (
         f"Risk level: {level.value}. DarkCrawl's data holds {sum(counted.values())} relevant "
         f"finding(s) about {target.display_name}: {', '.join(parts)}.{claim}{todo}"
