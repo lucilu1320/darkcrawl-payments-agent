@@ -38,7 +38,7 @@ tr:last-child td{border-bottom:0}
 .when{font-weight:700;white-space:nowrap}.w-now{color:var(--now)}.w-this_week{color:var(--week)}
 .w-watch{color:var(--watch)}
 .why{color:var(--muted);font-size:13px;margin-top:4px}
-code{background:var(--code);border-radius:4px;padding:1px 5px;font-size:12px;word-break:break-all}
+code{background:var(--code);border-radius:4px;padding:1px 5px;font-size:12px;overflow-wrap:anywhere}
 .id{font-weight:700;white-space:nowrap}
 ul{padding-left:20px}li{margin:4px 0}
 blockquote{margin:12px 0;padding:8px 14px;border-left:3px solid var(--line);color:var(--muted)}
