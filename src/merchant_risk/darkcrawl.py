@@ -147,18 +147,22 @@ class AgentStatus(_Model):
     sources: list[AgentSource] = []
 
 
+_CODE_RE = re.compile(r"^[A-Z][A-Z_]{1,39}$")
+
+
 def _error_from(response: httpx.Response) -> DarkCrawlError:
-    if response.status_code == 401:
+    """DarkCrawl's status and error code only. The envelope's free-text `error` is never kept:
+    it can carry text from a page, and this message reaches the model and the report."""
+    status = response.status_code
+    if status == 401:
         return DarkCrawlError("DarkCrawl refused the API key", status=401, code="UNAUTHORIZED")
-    code, message = "HTTP_ERROR", f"DarkCrawl answered HTTP {response.status_code}"
     try:
         body = response.json()
     except ValueError:
         body = None
-    if isinstance(body, dict):
-        code = str(body.get("code") or code)[:40]
-        message = f"{message} {code}: {str(body.get('error') or '')[:160]}".strip()
-    return DarkCrawlError(message, status=response.status_code, code=code)
+    raw = str(body.get("code", "")) if isinstance(body, dict) else ""
+    code = raw if _CODE_RE.match(raw) else "HTTP_ERROR"
+    return DarkCrawlError(f"DarkCrawl answered HTTP {status} {code}", status=status, code=code)
 
 
 class DarkCrawlClient:

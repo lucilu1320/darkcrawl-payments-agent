@@ -19,18 +19,72 @@ def _normal(text: str) -> str:
     return " ".join(_WORDS_RE.split(text.lower())).strip()
 
 
+_LEGAL_FORMS = {
+    "inc",
+    "ltd",
+    "llc",
+    "llp",
+    "plc",
+    "pvt",
+    "private",
+    "limited",
+    "corp",
+    "co",
+    "company",
+    "gmbh",
+    "ag",
+    "sa",
+    "bv",
+    "pty",
+    "the",
+}
+STRONG_MATCHES = {"high", "medium"}
+
+LEAK_GUIDANCE = (
+    "Listings are threat actors' unverified claims; groups exaggerate and re-post. "
+    "A match below high confidence needs a human check. Never state a breach as confirmed "
+    "from this data alone."
+)
+NOT_FOUND = (
+    "Not seen on the leak sites DarkCrawl tracks. This is not a statement that the company is safe."
+)
+
+
+def _core_name(text: str) -> str:
+    words = [w for w in _normal(text).split() if w not in _LEGAL_FORMS]
+    return " ".join(words)
+
+
 def listing_names_merchant(listing: LeakListing, target: Target) -> bool:
-    """True when the listing's website fact is the merchant's domain, or its published victim
-    name is the domain or contains the merchant's name as whole words."""
+    """True only when the listing is provably the merchant: a website fact that is the
+    merchant's domain, or a published victim name that is the domain or exactly the merchant's
+    name (legal forms such as Ltd or Pvt aside). A name that merely contains the brand, such as
+    another company called "<brand> Logistics", is not the merchant and is dropped."""
     if listing.anonymous:
         return False
+    if listing.match is not None and listing.match.confidence not in STRONG_MATCHES:
+        return False
     websites = {
-        (f.value or "").lower().removeprefix("www.") for f in listing.facts.get("website", [])
+        (f.value or "").strip().lower().removeprefix("www.")
+        for f in listing.facts.get("website", [])
     }
-    if target.domain in websites or listing.victim.lower().strip() == target.domain:
+    if target.domain in websites:
         return True
-    victim = f" {_normal(listing.victim)} "
-    return any(f" {_normal(term)} " in victim for term in (target.label, *target.brands) if term)
+    if websites and target.domain not in websites:
+        return False
+    victim = listing.victim.strip().lower().removeprefix("www.")
+    if victim == target.domain:
+        return True
+    names = {_core_name(n) for n in (target.label, *target.brands)} - {""}
+    return _core_name(listing.victim) in names
+
+
+def time_left_text(seconds: int) -> str:
+    """`2d 15h` from a number of seconds: built here, never copied from the answer."""
+    seconds = max(0, min(int(seconds), 10 * 365 * 86400))
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    return f"{days}d {hours}h" if days else f"{hours}h {rest // 60}m"
 
 
 def group_name(listing: LeakListing) -> str:

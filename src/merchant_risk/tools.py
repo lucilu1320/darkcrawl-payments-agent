@@ -21,10 +21,13 @@ from merchant_risk.darkcrawl import (
     MessageHit,
 )
 from merchant_risk.leakview import (
+    LEAK_GUIDANCE,
+    NOT_FOUND,
     group_activity,
     group_name,
     listing_names_merchant,
     listing_signal_text,
+    time_left_text,
 )
 from merchant_risk.models import Signal
 from merchant_risk.privacy import find_violations
@@ -163,7 +166,6 @@ class ToolExecutor:
     deadline: float
     store: SignalStore = field(default_factory=SignalStore)
     context: list[str] = field(default_factory=list)
-    leak_guidance: str = ""
     kipp_used: bool = False
     sleep: Callable[[float], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
@@ -185,7 +187,7 @@ class ToolExecutor:
             detail = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
             return ToolOutcome(f"Input refused: {detail}", True)
         except DarkCrawlError as exc:
-            return ToolOutcome(f"DarkCrawl call failed ({exc.code}): {exc}", True)
+            return ToolOutcome(f"DarkCrawl call failed: {exc}", True)
 
     def _guard(self, words: str) -> str:
         text = " ".join(words.split())
@@ -231,15 +233,12 @@ class ToolExecutor:
         answer = self.client.leaks_check(
             self._guard(args.query), min_confidence=args.min_confidence
         )
-        self.leak_guidance = answer.guidance or self.leak_guidance
-        mine = [x for x in answer.listings if not x.anonymous and x.match is not None]
+        mine = [x for x in answer.listings if listing_names_merchant(x, self.target)]
         new, old = self._keep([self._add_listing(x) for x in mine])
         if not mine:
-            note = answer.not_found_means or "Not found on the leak sites DarkCrawl tracks."
-            return ToolOutcome(f"check_leak_sites: no listing found. {note}")
-        return self._report(
-            f"check_leak_sites: {len(mine)} listing(s). {answer.guidance}", new, old
-        )
+            return ToolOutcome(f"check_leak_sites: no listing of this merchant found. {NOT_FOUND}")
+        header = f"check_leak_sites: {len(mine)} listing(s) of this merchant. {LEAK_GUIDANCE}"
+        return self._report(header, new, old)
 
     def _context_block(self, header: str, lines: list[str]) -> str:
         self.context = [*self.context, *(x for x in lines if x not in self.context)]
@@ -261,7 +260,7 @@ class ToolExecutor:
         ]
         lines += [
             f"The merchant's listing by {group_name(x)} states a deadline with "
-            f"{x.time_left.text} left when the board was last read."
+            f"{time_left_text(x.time_left.seconds)} left when the board was last read."
             for x in mine
             if x.time_left
         ]
