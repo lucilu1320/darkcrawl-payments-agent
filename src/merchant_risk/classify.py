@@ -10,7 +10,7 @@ batch if the call fails, falls back to the deterministic rules in `rules.py`.
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -18,10 +18,10 @@ from merchant_risk.config import Settings, Target
 from merchant_risk.llm import ModelClient, ModelError, text_of
 from merchant_risk.models import Category, Confidence, Finding, Signal
 from merchant_risk.privacy import scrub
-from merchant_risk.rules import classify_signal, has_injection
+from merchant_risk.rules import classify_signal, describe, has_injection
 from merchant_risk.signals import UNTRUSTED_NOTE, frame
 
-DESCRIPTION_CHARS = 280
+DESCRIPTION_CHARS = 360
 CATEGORY_ORDER = [
     Category.RANSOMWARE_LISTING,
     Category.CARD_DATA_OFFERED,
@@ -96,14 +96,15 @@ class Classification:
 
 
 def strip_foreign(text: str, target: Target) -> str:
-    """Masked, links removed, any domain other than the merchant's own (or a lookalike of it,
-    which is evidence) replaced. Keeps other companies' domains out of every output."""
-    out = _URL_RE.sub("[link removed]", scrub(" ".join(text.split())))
+    """Masked, links removed, angle brackets neutralised, and any domain that is not the
+    merchant's own (or a lookalike of it, which is evidence) replaced. Keeps other companies'
+    domains out of every output."""
+    flat = scrub(" ".join(text.split())).replace("<", "‹").replace(">", "›")
+    out = _URL_RE.sub("[link removed]", flat)
 
     def keep(match: re.Match[str]) -> str:
         domain = match.group(0)
-        ours = domain.lower() == target.domain or target.label in domain.lower()
-        return domain if ours else "[other domain]"
+        return domain if target.owns(domain) or target.imitates(domain) else "[other domain]"
 
     return _DOMAIN_RE.sub(keep, out)
 
@@ -129,6 +130,7 @@ def classify_with_model(
     response = model.create(
         max_tokens=16000,
         system=CLASSIFY_SYSTEM,
+        thinking={"type": "adaptive"},
         messages=[{"role": "user", "content": _prompt(signals, target)}],
         output_config={
             "effort": settings.effort,
@@ -150,14 +152,22 @@ def classify_with_model(
 
 
 _CONF_RANK = {Confidence.HIGH: 0, Confidence.MEDIUM: 1, Confidence.LOW: 2}
+RULE_LABEL = "Rule-based finding: "
+
+
+@dataclass(frozen=True)
+class _Decision:
+    signal: Signal
+    category: Category
+    confidence: Confidence
+    description: str
+    by_rules: bool
 
 
 def _floor(
     rule: tuple[Category, Confidence], model: tuple[Category, Confidence]
 ) -> tuple[Category, Confidence]:
-    """The more severe of the two classes; within the same class, the higher confidence. The
-    rules are a floor the model can raise but never lower, so injected text cannot talk a
-    signal down."""
+    """The more severe of the two classes; within the same class, the higher confidence."""
     rule_rank, model_rank = CATEGORY_ORDER.index(rule[0]), CATEGORY_ORDER.index(model[0])
     if model_rank < rule_rank:
         return model
@@ -166,27 +176,53 @@ def _floor(
     return rule[0], min(rule[1], model[1], key=_CONF_RANK.__getitem__)
 
 
-def _decide(
-    signal: Signal, proposed: _FindingIn | None, target: Target
-) -> tuple[Category, Confidence, str, bool]:
-    """Final category, confidence, description and whether the rules alone decided."""
-    rule_cat, rule_conf, rule_text = classify_signal(signal, target)
+def _decide(signal: Signal, proposed: _FindingIn | None, target: Target) -> _Decision:
+    """The rules are a floor the model can raise but never lower, but only where they are
+    trustworthy: the page carries injected text, or the rule is precise (a leak listing, an
+    offer word next to a category noun, a phishing keyword). Elsewhere the model's class wins,
+    still checked by code."""
+    rule = classify_signal(signal, target)
     if proposed is None:
-        return rule_cat, rule_conf, rule_text, True
+        return _Decision(signal, rule.category, rule.confidence, rule.description, True)
+    model_cat = proposed.category
+    if model_cat is Category.RANSOMWARE_LISTING and signal.kind != "leak_listing":
+        model_cat = Category.CHATTER  # only a leak-site listing can be one
     if signal.kind == "leak_listing":
         # Class and confidence come from DarkCrawl's structured match, never from the model.
-        category, confidence = Category.RANSOMWARE_LISTING, rule_conf
+        category, confidence = Category.RANSOMWARE_LISTING, rule.confidence
+    elif has_injection(signal) or rule.precise:
+        category, confidence = _floor(
+            (rule.category, rule.confidence), (model_cat, proposed.confidence)
+        )
     else:
-        model_cat = proposed.category
-        if model_cat is Category.RANSOMWARE_LISTING:
-            model_cat = Category.CHATTER  # only a leak-site listing can be one
-        category, confidence = _floor((rule_cat, rule_conf), (model_cat, proposed.confidence))
+        category, confidence = model_cat, proposed.confidence
     text = clean_description(proposed.description, target)
-    if has_injection(signal) or category is not proposed.category or not text.strip():
-        text = rule_text  # the model's words are not used where the page tried to steer it
+    if signal.kind == "kipp_answer":
+        text = describe(signal, category, target)  # never Kipp's own sentences
+    elif category is not model_cat:
+        text = RULE_LABEL + rule.description  # the model rejected this class: say who decided
+    elif has_injection(signal) or not text.strip():
+        text = describe(signal, category, target)
     if category is Category.RANSOMWARE_LISTING and "claim" not in text.lower():
         text = f"{text} This is the group's claim, not a confirmed breach."
-    return category, confidence, text, False
+    return _Decision(signal, category, confidence, text, False)
+
+
+def _merge_kipp(decided: list[_Decision]) -> tuple[list[_Decision], list[str]]:
+    """A Kipp answer that backs a finding already made from a page is folded into it, not
+    counted twice."""
+    others = [d for d in decided if d.signal.kind != "kipp_answer"]
+    notes: list[str] = []
+    for kipp in (d for d in decided if d.signal.kind == "kipp_answer"):
+        same = next((d for d in others if d.category is kipp.category), None)
+        if same is None or kipp.category in (Category.CHATTER, Category.NOISE):
+            others.append(kipp)
+            continue
+        extra = f"{kipp.description} ({kipp.signal.source_ref})"
+        merged = replace(same, description=f"{same.description} {extra}")
+        others = [merged if d is same else d for d in others]
+        notes.append("Kipp's follow-up backs an existing finding and is not counted twice.")
+    return others, notes
 
 
 def classify(
@@ -207,40 +243,39 @@ def classify(
             notes.append(
                 f"Model classification unavailable ({exc}); the rule-based fallback was used."
             )
-    decided = []
-    for signal in signals:
-        category, confidence, text, by_rules = _decide(signal, proposed.get(signal.id), target)
-        if by_rules and method == "model":
-            method = "model+rules"
-        decided.append((signal, category, confidence, clean_description(text, target)))
+    decided = [_decide(s, proposed.get(s.id), target) for s in signals]
+    if method == "model" and any(d.by_rules for d in decided):
+        method = "model+rules"
+    decided, merged = _merge_kipp(decided)
     injected = sum(1 for s in signals if has_injection(s))
     if injected:
         notes.append(
             f"{injected} source(s) held text aimed at automated analysts; it was treated as data."
         )
-    return Classification(findings=_numbered(decided), method=method, notes=notes)
+    return Classification(findings=_numbered(decided, target), method=method, notes=notes + merged)
 
 
-def _numbered(
-    decided: list[tuple[Signal, Category, Confidence, str]],
-) -> list[Finding]:
+def _numbered(decided: list[_Decision], target: Target) -> list[Finding]:
     """Findings in report order (category, then confidence, then discovery), numbered F1..."""
-    conf_rank = {Confidence.HIGH: 0, Confidence.MEDIUM: 1, Confidence.LOW: 2}
-    position = {signal.id: i for i, (signal, *_rest) in enumerate(decided)}
+    position = {d.signal.id: i for i, d in enumerate(decided)}
     ordered = sorted(
         decided,
-        key=lambda d: (CATEGORY_ORDER.index(d[1]), conf_rank[d[2]], position[d[0].id]),
+        key=lambda d: (
+            CATEGORY_ORDER.index(d.category),
+            _CONF_RANK[d.confidence],
+            position[d.signal.id],
+        ),
     )
     return [
         Finding(
             id=f"F{i}",
-            signal_id=signal.id,
-            category=category,
-            description=text,
-            confidence=confidence,
-            source_ref=signal.source_ref,
-            source_kind=signal.kind,
-            first_seen=signal.first_seen,
+            signal_id=d.signal.id,
+            category=d.category,
+            description=clean_description(d.description, target),
+            confidence=d.confidence,
+            source_ref=d.signal.source_ref,
+            date=d.signal.date,
+            date_kind=d.signal.date_kind,
         )
-        for i, (signal, category, confidence, text) in enumerate(ordered, start=1)
+        for i, d in enumerate(ordered, start=1)
     ]

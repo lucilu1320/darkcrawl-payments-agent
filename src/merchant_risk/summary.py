@@ -34,7 +34,7 @@ def _facts(
                 "id": f.id,
                 "category": f.category.value,
                 "confidence": f.confidence.value,
-                "first_seen": f.first_seen,
+                "date": f"{f.date} ({f.date_kind})" if f.date else "",
                 "description": f.description,
             }
             for f in findings
@@ -93,6 +93,7 @@ def write_summary(
         response = model.create(
             max_tokens=4000,
             system=SUMMARY_SYSTEM,
+            thinking={"type": "adaptive"},
             messages=[{"role": "user", "content": _facts(target, level, findings, actions)}],
             output_config={"effort": (settings or Settings()).effort},
         )

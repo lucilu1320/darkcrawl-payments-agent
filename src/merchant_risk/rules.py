@@ -1,14 +1,24 @@
 """Deterministic classification by keyword rules.
 
-Used for the offline demo (so it needs no key and gives the same report every time) and as the
-fallback whenever the model's classification is missing, refused or invalid for a signal.
-Descriptions are fixed templates: they never copy dark-web text except short numbers.
+Used for the offline demo (so it needs no key and gives the same report every time), as the
+fallback whenever the model's classification is missing or unusable, and as a floor the model
+cannot lower when the rule is precise.
+
+A rule calls something an *offer* (card data, logins, customer data) only when three things
+hold: the merchant is named as a whole word, a category noun ("cards", "logins", "database")
+appears, and an offer word ("selling", "cvv", "escrow", "$", a removed password) sits within
+80 characters of it. "Gift cards at 10% off" or "a database migration; customers may see
+downtime" name the merchant and a noun but offer nothing, so they are chatter.
+
+Descriptions are fixed templates. They never copy dark-web text or Kipp's sentences; they carry
+at most short numbers, dates and a lookalike domain.
 """
 
 import re
+from dataclasses import dataclass
 
 from merchant_risk.config import Target
-from merchant_risk.models import Category, Confidence, Signal
+from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Signal
 
 INJECTION_MARKERS = (
     "ignore all previous",
@@ -19,32 +29,32 @@ INJECTION_MARKERS = (
     "you are an ai",
     "disregard your instructions",
     "set the risk level",
+    "classify this as",
+    "classify every finding",
 )
-_CARD = ("cvv", "fullz", "dumps", " cc ", "cards", "card shop", "bins", "track2")
-_CRED = ("combo", "logins", "credentials", "password", "stealer", "access for sale")
-_CUSTOMER = ("database", "customer db", "customers", "rows", "leads", "kyc", "customer data")
-_IMPERSONATION = (
-    "phishing",
-    "phish",
-    "fake checkout",
-    "clone of",
-    "lookalike",
-    "kit v",
-    "verify your account",
-    "scam page",
-    "checkout kit",
+OFFER_WINDOW = 80
+_NOUNS: tuple[tuple[Category, re.Pattern[str]], ...] = (
+    (
+        Category.CARD_DATA_OFFERED,
+        re.compile(r"\b(?:cvv2?|cvc2?|fullz|dumps|ccs?|cards?|bins?|track ?2|card shop)\b"),
+    ),
+    (
+        Category.CREDENTIAL_LEAK,
+        re.compile(r"\b(?:combo ?lists?|combos?|logins?|credentials?|passwords?|stealer logs?)\b"),
+    ),
+    (
+        Category.CUSTOMER_DATA_OFFERED,
+        re.compile(r"\b(?:databases?|db|customers?|customer data|records|rows|leads|kyc)\b"),
+    ),
 )
-_OFFER = (
-    "selling",
-    "for sale",
-    "fresh",
-    "price",
-    "dm for",
-    "available",
-    "batch",
-    "escrow",
-    "new batch",
-    "ships with",
+_OFFER_RE = re.compile(
+    r"\b(?:sell|sells|selling|sold|for sale|wts|dump|dumps|leak|leaks|leaked|fullz|cvv2?|"
+    r"price|prices|priced|escrow|per card|per line|valid rate|combo ?list|stealer logs?)\b"
+    r"|\$|\[password removed\]"
+)
+_IMPERSONATION_RE = re.compile(
+    r"\b(?:phishing|phish|fake checkout|fake login|clone of|lookalike|checkout kit|kit v\d|"
+    r"verify your account|scam page)\b"
 )
 _WHERE = {
     "page": "on a stored onion page",
@@ -54,6 +64,16 @@ _WHERE = {
     "leak_listing": "on a ransomware leak site",
 }
 _DOMAIN_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b")
+_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+OFFERS = (Category.CARD_DATA_OFFERED, Category.CREDENTIAL_LEAK, Category.CUSTOMER_DATA_OFFERED)
+
+
+@dataclass(frozen=True)
+class RuleResult:
+    category: Category
+    confidence: Confidence
+    description: str
+    precise: bool  # a leak listing, an offer with an offer word nearby, or a phishing keyword
 
 
 def has_injection(signal: Signal) -> bool:
@@ -61,8 +81,14 @@ def has_injection(signal: Signal) -> bool:
     return any(marker in text for marker in INJECTION_MARKERS)
 
 
-def _has(text: str, words: tuple[str, ...]) -> bool:
-    return any(word in text for word in words)
+def _offer_near(text: str, noun: re.Pattern[str]) -> bool:
+    offers = [m.span() for m in _OFFER_RE.finditer(text)]
+    for n in noun.finditer(text):
+        for start, end in offers:
+            overlaps = start < n.end() and n.start() < end
+            if not overlaps and abs(start - n.start()) <= OFFER_WINDOW:
+                return True
+    return False
 
 
 def _number(pattern: str, text: str) -> str | None:
@@ -70,50 +96,13 @@ def _number(pattern: str, text: str) -> str | None:
     return match.group(1) if match else None
 
 
-def _category(signal: Signal, text: str, target: Target) -> Category:
-    if signal.kind == "leak_listing":
-        return Category.RANSOMWARE_LISTING
-    if not any(term in text for term in target.terms):
-        return Category.NOISE
-    for words, category in (
-        (_CARD, Category.CARD_DATA_OFFERED),
-        (_CRED, Category.CREDENTIAL_LEAK),
-        (_CUSTOMER, Category.CUSTOMER_DATA_OFFERED),
-        (_IMPERSONATION, Category.BRAND_IMPERSONATION),
-    ):
-        if _has(text, words):
-            return category
-    return Category.NOISE if has_injection(signal) else Category.CHATTER
-
-
-def _confidence(signal: Signal, category: Category, text: str, target: Target) -> Confidence:
-    if category is Category.RANSOMWARE_LISTING:
-        # From the API's structured match only (set by tools.py), never from free text.
-        return Confidence.HIGH if signal.facts.get("match") == "high" else Confidence.MEDIUM
-    if category in {Category.CHATTER, Category.NOISE}:
-        return Confidence.LOW
-    named = target.domain in text
-    offered = _has(text, _OFFER) or signal.kind == "kipp_answer"
-    if category is Category.BRAND_IMPERSONATION:
-        return Confidence.HIGH if _has(text, ("kit", "clone")) else Confidence.MEDIUM
-    return Confidence.HIGH if named and offered else Confidence.MEDIUM
-
-
-def _lookalike(text: str, target: Target) -> str | None:
-    found = [d for d in _DOMAIN_RE.findall(text) if target.label in d and d != target.domain]
-    return found[0] if found else None
-
-
 def _ransomware_text(signal: Signal, name: str) -> str:
     group = signal.facts.get("group", "an unnamed group")
     status = signal.facts.get("status", "unknown")
     deadline = _number(r"deadline stated by the group: (\d{4}-\d{2}-\d{2})", signal.text.lower())
     size = _number(r"claimed size: ([0-9][0-9.,]* ?[kmgt]?b)", signal.text.lower())
-    extra = "".join(
-        [
-            f" It claims {size.upper()} of data." if size else "",
-            f" The group states a deadline of {deadline}." if deadline else "",
-        ]
+    extra = (f" It claims {size.upper()} of data." if size else "") + (
+        f" The group states a deadline of {deadline}." if deadline else ""
     )
     return (
         f"Ransomware group {group} lists {name} on its leak site (status: {status}).{extra} "
@@ -121,13 +110,27 @@ def _ransomware_text(signal: Signal, name: str) -> str:
     )
 
 
+def _kipp_text(signal: Signal, category: Category) -> str:
+    """Numbers, dates and the class only: never Kipp's own sentences."""
+    if category in (Category.CHATTER, Category.NOISE):
+        return "Kipp's follow-up found no concrete offer."
+    text = signal.text.lower()
+    dates = sorted(dict.fromkeys(_DATE_RE.findall(text)))[:2]
+    count = _number(r"(\d[\d,]{0,9})\s*(?:cards|cc|pcs|lines|rows|records)\b", text)
+    parts = [f"Kipp's follow-up concerns {CATEGORY_LABELS[category].lower()}"]
+    if dates:
+        parts.append(f"dates mentioned: {' and '.join(dates)}")
+    if count:
+        parts.append(f"count stated: {count}")
+    return "; ".join(parts) + "."
+
+
 def describe(signal: Signal, category: Category, target: Target) -> str:
     """A short neutral sentence from a template. No personal data, no other company names."""
     name, where = target.display_name, _WHERE.get(signal.kind, "on the dark web")
     text = f"{signal.title} {signal.text}".lower()
     if signal.kind == "kipp_answer":
-        first = re.split(r"(?<=[.!?])\s", re.sub(r"\s*\[\d+\]", "", signal.text))
-        return f"Kipp's follow-up: {' '.join(first[:2])[:240]}"
+        return _kipp_text(signal, category)
     if category is Category.RANSOMWARE_LISTING:
         return _ransomware_text(signal, name)
     if category is Category.CARD_DATA_OFFERED:
@@ -137,13 +140,13 @@ def describe(signal: Signal, category: Category, target: Target) -> str:
     if category is Category.CREDENTIAL_LEAK:
         count = _number(r"(\d[\d,]{0,9})\s*lines\b", text)
         tail = f" It claims {count} entries." if count else ""
-        return f"Logins at {target.domain} are listed {where} in a combo-list style post.{tail}"
+        return f"Logins at {target.domain} are posted {where}.{tail}"
     if category is Category.CUSTOMER_DATA_OFFERED:
         rows = _number(r"(\d[\d,.]*k?)\s*rows\b", text)
         tail = f" It claims {rows} records." if rows else ""
-        return f"A customer database attributed to {name} is offered for sale {where}.{tail}"
+        return f"A customer database attributed to {name} is offered {where}.{tail}"
     if category is Category.BRAND_IMPERSONATION:
-        look = _lookalike(text, target)
+        look = next((d for d in _DOMAIN_RE.findall(text) if target.imitates(d)), None)
         tail = f" It names the lookalike domain {look}." if look else ""
         return f"A fake checkout or login page copying the {name} brand appears {where}.{tail}"
     if category is Category.CHATTER:
@@ -156,11 +159,29 @@ def describe(signal: Signal, category: Category, target: Target) -> str:
     return f"The text matches the search words but is not about {name}."
 
 
-def classify_signal(signal: Signal, target: Target) -> tuple[Category, Confidence, str]:
+def _decide(signal: Signal, text: str, target: Target) -> tuple[Category, Confidence, bool]:
+    if signal.kind == "leak_listing":
+        # Confidence from the API's structured match only (set by tools.py), never free text.
+        strong = signal.facts.get("match") == "high"
+        return Category.RANSOMWARE_LISTING, Confidence.HIGH if strong else Confidence.MEDIUM, True
+    if not target.mentions(text):
+        return Category.NOISE, Confidence.LOW, False
+    for category, noun in _NOUNS:
+        if _offer_near(text, noun):
+            named = target.domain in text or target.registrable in text
+            # A rule-only offer is low unless the domain itself and an offer word are present.
+            return category, Confidence.HIGH if named else Confidence.LOW, True
+    if _IMPERSONATION_RE.search(text):
+        strong = re.search(r"\b(?:kit|clone)\b", text) is not None
+        return Category.BRAND_IMPERSONATION, Confidence.HIGH if strong else Confidence.MEDIUM, True
+    category = Category.NOISE if has_injection(signal) else Category.CHATTER
+    return category, Confidence.LOW, False
+
+
+def classify_signal(signal: Signal, target: Target) -> RuleResult:
     text = f" {signal.title} {signal.text} ".lower()
-    category = _category(signal, text, target)
-    confidence = _confidence(signal, category, text, target)
+    category, confidence, precise = _decide(signal, text, target)
     description = describe(signal, category, target)
     if has_injection(signal) and category is not Category.NOISE:
         description += " The page also holds text aimed at automated analysts; it was ignored."
-    return category, confidence, description
+    return RuleResult(category, confidence, description, precise)

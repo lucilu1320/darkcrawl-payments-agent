@@ -63,7 +63,7 @@ def test_descriptions_hold_no_personal_data_or_other_domains() -> None:
     for finding in classify(demo_signals(), TARGET).findings:
         assert find_violations(finding.description) == []
         assert "mail.example" not in finding.description
-        assert len(finding.description) <= 280
+        assert len(finding.description) <= 360
 
 
 def test_ransomware_findings_are_called_claims() -> None:
@@ -112,7 +112,7 @@ def test_model_classification_is_checked_by_code() -> None:
     assert "bob@other.example" not in by_signal[listing.id].description
     assert by_signal[page.id].category is Category.CARD_DATA_OFFERED  # the rules' floor
     assert "competitor-bank.example" not in by_signal[page.id].description
-    assert len(result.findings) == len(signals)
+    assert len(result.findings) == len(signals) - 1  # Kipp folded into the card finding
     request = model.requests[0]
     assert request["output_config"]["format"]["schema"] == FINDINGS_SCHEMA
     assert "<untrusted_data id=" in request["messages"][0]["content"]
@@ -142,7 +142,7 @@ def test_clean_description_keeps_merchant_and_lookalike_domains() -> None:
 
 
 def _f(category: Category, confidence: Confidence = Confidence.HIGH) -> Finding:
-    return Finding("F1", "S1", category, "d", confidence, "r", "page", "")
+    return Finding("F1", "S1", category, "d", confidence, "r", "", "fetched")
 
 
 @pytest.mark.parametrize(
@@ -215,7 +215,7 @@ def _signal(title: str, body: str, kind: str = "page", **facts: str) -> Signal:
         title=title,
         text=body,
         source_ref="r",
-        first_seen="2026-11-30",
+        date="2026-11-30",
         facts=facts,
     )
 
@@ -267,3 +267,58 @@ def test_leak_listing_confidence_comes_only_from_the_api_match() -> None:
         "Leak-site listing", "Group x lists a victim.", kind="leak_listing", match="medium"
     )
     assert _one(weak, "ransomware_listing", "high").confidence is Confidence.MEDIUM
+
+
+PROBES = [
+    _signal(
+        "ShopWave review",
+        "shopwave.example gift cards available at 10% off, great customer support",
+    ),
+    Signal(
+        "S2",
+        "telegram",
+        "news",
+        "shopwave.example announced a database migration this weekend, customers may see downtime",
+        "x",
+        "",
+    ),
+]
+
+
+def test_common_nouns_without_an_offer_are_chatter() -> None:
+    chatter = [
+        {
+            "signal_id": s.id,
+            "category": "chatter",
+            "confidence": "low",
+            "description": "ShopWave is discussed without any offer.",
+        }
+        for s in PROBES
+    ]
+    for model in (None, _model_reply(chatter)):
+        findings = classify(PROBES, TARGET, model=model).findings
+        assert [f.category for f in findings] == [Category.CHATTER, Category.CHATTER]
+        assert risk_level(findings) is not RiskLevel.HIGH
+
+
+def test_a_rule_only_offer_without_the_domain_is_low() -> None:
+    page = _signal("cards", "ShopWave cards with cvv for sale, dm")
+    [finding] = classify([page], TARGET).findings
+    assert finding.category is Category.CARD_DATA_OFFERED
+    assert finding.confidence is Confidence.LOW
+
+
+def test_a_rule_kept_against_the_model_is_labelled() -> None:
+    page = _signal("Selling DB", "selling shopwave.example customer database, 120k rows")
+    finding = _one(page, "chatter", "low", "Just talk.")
+    assert finding.description.startswith("Rule-based finding:")
+
+
+def test_kipp_never_double_counts_or_speaks_in_its_own_words() -> None:
+    signals = demo_signals()
+    findings = classify(signals, TARGET).findings
+    kipp = next(s for s in signals if s.kind == "kipp_answer")
+    assert all(f.signal_id != kipp.id for f in findings)
+    card = next(f for f in findings if f.category is Category.CARD_DATA_OFFERED)
+    assert "Kipp's follow-up" in card.description and "2026-11-22" in card.description
+    assert "The card shop lists" not in " ".join(f.description for f in findings)
