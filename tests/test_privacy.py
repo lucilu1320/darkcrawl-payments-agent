@@ -122,3 +122,8 @@ def test_find_violations_flags_raw_data() -> None:
 def test_scrub_is_idempotent() -> None:
     once = scrub("bob@shopwave.example:pw12345 card 4111111111111111 cvv 123")
     assert scrub(once) == once
+
+
+def test_a_masked_value_wrapped_onto_the_next_table_line_is_not_a_violation() -> None:
+    assert find_violations("card password:    │\n│    │ [removed] next") == []
+    assert find_violations("password: hunter22") == ["credential"]

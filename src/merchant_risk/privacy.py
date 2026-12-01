@@ -19,7 +19,7 @@ COMBO_RE = re.compile(
 )
 CRED_WORDS = r"password|passwd|pwd|pass|passcode|pin|secret|token|api[_-]?key|apikey|otp"
 CRED_RE = re.compile(rf"\b({CRED_WORDS})\s*[:=]\s*\S+", re.IGNORECASE)
-CRED_LEFT_RE = re.compile(rf"\b({CRED_WORDS})\s*[:=]\s*(?!\[)\S+", re.IGNORECASE)
+CRED_LEFT_RE = re.compile(rf"\b({CRED_WORDS})[ \t]*[:=][ \t]*(?!\[)[^\s│┃|]\S*", re.IGNORECASE)
 CVV_RE = re.compile(r"\b(cvv2?|cvc2?|cid|csc)\b\s*[:=]?\s*\d{3,4}\b", re.IGNORECASE)
 EXPIRY_RE = re.compile(
     r"\b(exp|expiry|expires|valid thru)\b\s*[:=]?\s*\d{1,2}\s*/\s*\d{2,4}", re.IGNORECASE

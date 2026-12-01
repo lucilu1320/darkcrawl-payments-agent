@@ -1,0 +1,212 @@
+"""The report: one immutable object, rendered as Markdown here, as HTML in `report_html.py` and
+for the terminal in `report_terminal.py`. Every free-text field is masked when the report is
+built, and every rendered file passes the privacy gate before it is written."""
+
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from merchant_risk.branding import APP_TITLE, DATA_CREDIT
+from merchant_risk.classify import strip_foreign
+from merchant_risk.config import Target
+from merchant_risk.leakview import LEAK_GUIDANCE
+from merchant_risk.models import CATEGORY_LABELS, Action, Category, Finding, RiskLevel
+from merchant_risk.privacy import find_violations
+
+URGENCY_LABELS = {"now": "Now", "this_week": "This week", "watch": "Watch"}
+SAFETY_LINES = (
+    "A ransomware listing is the group's claim, never a confirmed breach.",
+    "Not found is not safe: it means DarkCrawl's data did not show the merchant.",
+    "Personal data is masked; no card number, password or customer record is shown.",
+    "No other victim is named. Actions come only from the versioned control catalogue.",
+)
+
+
+class PrivacyGateError(RuntimeError):
+    """A rendered report still held personal data; it is not written."""
+
+
+@dataclass(frozen=True)
+class Report:
+    merchant_name: str
+    merchant_domain: str
+    generated_at: str
+    mode: str
+    research: str
+    classification: str
+    summary_method: str
+    catalogue_version: str
+    risk_level: RiskLevel
+    risk_reason: str
+    summary: str
+    findings: tuple[Finding, ...]
+    actions: tuple[Action, ...]
+    context: tuple[str, ...]
+    tool_calls: tuple[str, ...]
+    stop_reason: str
+    notes: tuple[str, ...]
+
+    @property
+    def relevant(self) -> tuple[Finding, ...]:
+        return tuple(f for f in self.findings if f.category is not Category.NOISE)
+
+    @property
+    def noise(self) -> tuple[Finding, ...]:
+        return tuple(f for f in self.findings if f.category is Category.NOISE)
+
+
+@dataclass(frozen=True)
+class RunFacts:
+    """How the run went: shown in the report's last section."""
+
+    generated_at: str
+    mode: str
+    research: str
+    classification: str
+    summary_method: str
+    catalogue_version: str
+    tool_calls: tuple[str, ...]
+    stop_reason: str
+    notes: tuple[str, ...]
+
+
+def build_report(
+    target: Target,
+    *,
+    run: RunFacts,
+    risk: RiskLevel,
+    risk_reason: str,
+    summary: str,
+    findings: tuple[Finding, ...],
+    actions: tuple[Action, ...],
+    context: tuple[str, ...],
+) -> Report:
+    """A report whose free text is masked and holds no other company's domain."""
+
+    def clean(value: str) -> str:
+        return strip_foreign(value, target)
+
+    return Report(
+        merchant_name=target.display_name,
+        merchant_domain=target.domain,
+        generated_at=run.generated_at,
+        mode=run.mode,
+        research=run.research,
+        classification=run.classification,
+        summary_method=run.summary_method,
+        catalogue_version=run.catalogue_version,
+        risk_level=risk,
+        risk_reason=clean(risk_reason),
+        summary=clean(summary),
+        findings=tuple(replace(f, description=clean(f.description)) for f in findings),
+        actions=actions,
+        context=tuple(clean(x) for x in context),
+        tool_calls=tuple(clean(x) for x in run.tool_calls),
+        stop_reason=run.stop_reason,
+        notes=tuple(clean(x) for x in run.notes),
+    )
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _actions_md(report: Report) -> list[str]:
+    if not report.actions:
+        return ["No payment control is called for by these findings.", ""]
+    lines = ["| # | When | Action | Effort | Impact | Because of |", "|---|---|---|---|---|---|"]
+    for i, a in enumerate(report.actions, start=1):
+        c = a.control
+        lines.append(
+            f"| {i} | {URGENCY_LABELS[c.urgency]} | **{_cell(c.title)}** `{c.id}` | {c.effort} "
+            f"| {c.impact} | {', '.join(a.finding_ids)} |"
+        )
+    lines += ["", "Why each action:", ""]
+    lines += [
+        f"{i}. **{a.control.title}.** {a.control.why}" for i, a in enumerate(report.actions, 1)
+    ]
+    return [*lines, ""]
+
+
+def _findings_md(findings: tuple[Finding, ...]) -> list[str]:
+    lines = [
+        "| ID | Class | Confidence | First seen | What was found | Source |",
+        "|---|---|---|---|---|---|",
+    ]
+    for f in findings:
+        lines.append(
+            f"| {f.id} | {CATEGORY_LABELS[f.category]} | {f.confidence.value} | "
+            f"{f.first_seen or 'not stated'} | {_cell(f.description)} | `{_cell(f.source_ref)}` |"
+        )
+    return [*lines, ""]
+
+
+def render_markdown(report: Report) -> str:
+    lines = [
+        f"# {APP_TITLE}: {report.merchant_name} ({report.merchant_domain})",
+        "",
+        f"Generated {report.generated_at} · Mode: {report.mode} · "
+        f"Control catalogue {report.catalogue_version}",
+        "",
+        f"## Risk level: {report.risk_level.value.upper()}",
+        "",
+        report.risk_reason,
+        "",
+        report.summary,
+        "",
+        "## Prioritised actions",
+        "",
+        "Ordered by urgency, then impact, then effort. Each action cites the findings behind it.",
+        "",
+        *_actions_md(report),
+        "## Findings",
+        "",
+        *(
+            _findings_md(report.relevant)
+            if report.relevant
+            else ["Nothing relevant was found.", ""]
+        ),
+    ]
+    if report.noise:
+        lines += ["### Set aside as noise", "", *_findings_md(report.noise)]
+    lines += [
+        "## Leak-site context",
+        "",
+        *(f"- {x}" for x in report.context or ("None.",)),
+        "",
+        f"> {LEAK_GUIDANCE}",
+        "",
+    ]
+    lines += [
+        "## How this report was made",
+        "",
+        f"- Research: {report.research}; {len(report.tool_calls)} tool call(s); "
+        f"stopped: {report.stop_reason}.",
+        *(f"  - `{call}`" for call in report.tool_calls),
+        f"- Classification: {report.classification}.",
+        f"- Summary: {report.summary_method}.",
+        *(f"- {note}" for note in report.notes),
+        *(f"- {line}" for line in SAFETY_LINES),
+        "",
+        f"_{DATA_CREDIT}._",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def privacy_gate(text: str) -> str:
+    """Refuse to release a rendered report that still holds raw personal data."""
+    found = find_violations(text)
+    if found:
+        raise PrivacyGateError(f"report withheld: it still contains {', '.join(found)}")
+    return text
+
+
+def write_reports(report: Report, out_dir: Path) -> tuple[Path, Path]:
+    from merchant_risk.report_html import render_html
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    md_path, html_path = out_dir / "report.md", out_dir / "report.html"
+    md, page = privacy_gate(render_markdown(report)), privacy_gate(render_html(report))
+    md_path.write_text(md, encoding="utf-8")
+    html_path.write_text(page, encoding="utf-8")
+    return md_path, html_path

@@ -82,9 +82,16 @@ def load_catalogue() -> Catalogue:
     return parse_catalogue(yaml.safe_load(text))
 
 
-def _priority(action: Action) -> tuple[int, int, int, str]:
+def _priority(action: Action) -> tuple[int, int, int, int, str]:
+    """Urgency, then impact, then effort; among equals, the action backed by more findings."""
     c = action.control
-    return (URGENCY_RANK[c.urgency], IMPACT_RANK[c.impact], EFFORT_RANK[c.effort], c.id)
+    return (
+        URGENCY_RANK[c.urgency],
+        IMPACT_RANK[c.impact],
+        EFFORT_RANK[c.effort],
+        -len(action.finding_ids),
+        c.id,
+    )
 
 
 def plan_actions(findings: Iterable[Finding], catalogue: Catalogue) -> list[Action]:
