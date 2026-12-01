@@ -88,7 +88,8 @@ def _category(signal: Signal, text: str, target: Target) -> Category:
 
 def _confidence(signal: Signal, category: Category, text: str, target: Target) -> Confidence:
     if category is Category.RANSOMWARE_LISTING:
-        return Confidence.HIGH if "high confidence" in text else Confidence.MEDIUM
+        # From the API's structured match only (set by tools.py), never from free text.
+        return Confidence.HIGH if signal.facts.get("match") == "high" else Confidence.MEDIUM
     if category in {Category.CHATTER, Category.NOISE}:
         return Confidence.LOW
     named = target.domain in text

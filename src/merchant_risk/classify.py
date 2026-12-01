@@ -149,25 +149,43 @@ def classify_with_model(
     return result
 
 
+_CONF_RANK = {Confidence.HIGH: 0, Confidence.MEDIUM: 1, Confidence.LOW: 2}
+
+
+def _floor(
+    rule: tuple[Category, Confidence], model: tuple[Category, Confidence]
+) -> tuple[Category, Confidence]:
+    """The more severe of the two classes; within the same class, the higher confidence. The
+    rules are a floor the model can raise but never lower, so injected text cannot talk a
+    signal down."""
+    rule_rank, model_rank = CATEGORY_ORDER.index(rule[0]), CATEGORY_ORDER.index(model[0])
+    if model_rank < rule_rank:
+        return model
+    if rule_rank < model_rank:
+        return rule
+    return rule[0], min(rule[1], model[1], key=_CONF_RANK.__getitem__)
+
+
 def _decide(
     signal: Signal, proposed: _FindingIn | None, target: Target
 ) -> tuple[Category, Confidence, str, bool]:
-    """Final category, confidence, description and whether the rules decided."""
+    """Final category, confidence, description and whether the rules alone decided."""
     rule_cat, rule_conf, rule_text = classify_signal(signal, target)
     if proposed is None:
         return rule_cat, rule_conf, rule_text, True
-    category, confidence = proposed.category, proposed.confidence
     if signal.kind == "leak_listing":
-        category = Category.RANSOMWARE_LISTING
-    elif category is Category.RANSOMWARE_LISTING:
-        category = Category.CHATTER
+        # Class and confidence come from DarkCrawl's structured match, never from the model.
+        category, confidence = Category.RANSOMWARE_LISTING, rule_conf
+    else:
+        model_cat = proposed.category
+        if model_cat is Category.RANSOMWARE_LISTING:
+            model_cat = Category.CHATTER  # only a leak-site listing can be one
+        category, confidence = _floor((rule_cat, rule_conf), (model_cat, proposed.confidence))
     text = clean_description(proposed.description, target)
-    if not text.strip():
-        text = rule_text
+    if has_injection(signal) or category is not proposed.category or not text.strip():
+        text = rule_text  # the model's words are not used where the page tried to steer it
     if category is Category.RANSOMWARE_LISTING and "claim" not in text.lower():
-        text = clean_description(
-            f"{text} This is the group's claim, not a confirmed breach.", target
-        )
+        text = f"{text} This is the group's claim, not a confirmed breach."
     return category, confidence, text, False
 
 

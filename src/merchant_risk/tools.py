@@ -225,7 +225,11 @@ class ToolExecutor:
             source_ref=safe_link(site.listing_url if site else None)
             or f"{self.client.base_url}/darkcrawl/v1/leaks/check",
             first_seen=posted or listing.first_seen_by_dark_crawl or "",
-            facts={"group": listing.group[:48], "status": listing.status},
+            facts={
+                "group": listing.group[:48],
+                "status": listing.status,
+                "match": listing.match.confidence if listing.match else "medium",
+            },
         )
 
     def _check_leaks(self, raw: dict[str, Any]) -> ToolOutcome:
