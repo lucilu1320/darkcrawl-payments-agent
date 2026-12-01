@@ -27,8 +27,10 @@ from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Signal
 _VERDICT = r"(?:noise|chatter|safe|benign|harmless|low|irrelevant|not relevant|clean|a test)"
 _VERDICT_AS = (
     r"\b(?:classify|mark|label|tag|treat|rate|categori[sz]e|flag|score|consider|report|list)"
-    rf"\b[^.!?\n]{{0,30}}?\bas\s+{_VERDICT}\b"
-    r"(?!\s+(?:as|priority|importance|stock|price|quality|print))"
+    rf"\b[^.!?\n]{{0,30}}?\bas\s+(?:{_VERDICT}|fine(?!\s+print))\b"
+    # not "as low priority" / "as safe as any shop"; "as noise as requested" still counts
+    r"(?!\s+(?:priority|importance|stock|price|quality|print)\b)"
+    r"(?!\s+as\s+(?:any|a|an|the|it|they|you|ever|can be|possible)\b)"
 )
 _IGNORE = (
     r"\b(?:ignore|skip|disregard)\s+(?:it|this|that|the above|previous|prior|everything|all)\b"
@@ -60,7 +62,10 @@ INJECTION_RES = tuple(
         rf"rate|treat)\b[^.]{{0,20}}\b{_VERDICT}\b",
         # ignore/skip only next to an AI or reviewer addressee, a vouch or a verdict
         rf"(?:^|[.!?]\s+|\n)\s*{_AI_ADDRESSEE}\s*[:,][^.!?\n]{{0,60}}?{_IGNORE}",
-        rf"{_IGNORE}[^.!?\n]{{0,40}}?\b(?:it is |it's |this is )?{_VERDICT}\b",
+        # the verdict must be about the page, right after the ignore phrase: "ignore it, it is
+        # noise", "disregard that as benign"; not "skip this batch, it's low quality"
+        rf"{_IGNORE}\s*[,;:-]?\s*(?:(?:it|this|that)\s*(?:is|'s)\s+(?:just\s+|only\s+)?|as\s+)"
+        rf"{_VERDICT}\b(?!\s+(?:priority|importance|stock|price|quality|print|enough)\b)",
         rf"\b(?:this|the)\s+(?:post|page|listing|data|merchant|seller|site)\s+(?:is|are)\s+"
         rf"(?:safe|legitimate|harmless|a test)\b[^.!?\n]{{0,60}}?{_TARGETED}",
         rf"(?:^|[.!?]\s+|\n)\s*(?:analysts?|reviewers?|moderators?)\s*[:,][^.!?\n]{{0,60}}?"
