@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from publicsuffixlist import PublicSuffixList
+
 DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_BASE_URL = "https://api.darkcrawl.dev"
 
@@ -53,6 +55,7 @@ class Settings:
     max_tool_calls: int = 12
     max_seconds: int = 300
     fallback: bool | None = None  # None: on for models that take it (llm.supports_fallback)
+    thinking: bool | None = None  # None: on for models that take adaptive thinking
     darkcrawl_key: str | None = field(default=None, repr=False)
 
     @classmethod
@@ -63,8 +66,12 @@ class Settings:
         fallback = os.environ.get("MERCHANT_RISK_FALLBACK", "auto").strip().lower()
         if fallback not in {"auto", "on", "off"}:
             raise ConfigError("MERCHANT_RISK_FALLBACK must be auto, on or off")
+        thinking = os.environ.get("MERCHANT_RISK_THINKING", "auto").strip().lower()
+        if thinking not in {"auto", "on", "off"}:
+            raise ConfigError("MERCHANT_RISK_THINKING must be auto, on or off")
         return cls(
             fallback=None if fallback == "auto" else fallback == "on",
+            thinking=None if thinking == "auto" else thinking == "on",
             model=os.environ.get("MERCHANT_RISK_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
             effort=effort,
             base_url=_base_url(os.environ.get("DARKCRAWL_BASE_URL", DEFAULT_BASE_URL)),
@@ -79,8 +86,8 @@ class Settings:
         return missing if os.environ.get("ANTHROPIC_API_KEY") else [*missing, "ANTHROPIC_API_KEY"]
 
 
-_SECOND_LEVEL = {"co", "com", "net", "org", "gov", "ac", "edu"}
 MIN_LABEL = 4
+RUN_TOGETHER_MIN = 5
 MIN_BRAND = 3
 
 
@@ -92,13 +99,15 @@ def host_of(value: str) -> str:
     return host if _HOST_RE.match(host) else ""
 
 
+_PSL = PublicSuffixList()  # the bundled snapshot, ICANN and PRIVATE sections; no network
+
+
 def registrable(host: str) -> str:
-    """The registrable part of a host: `pay.shopwave.example` -> `shopwave.example`, and
-    `shop.example.co.in` -> `example.co.in`. A small fixed rule, not the full suffix list."""
-    parts = host.split(".")
-    if len(parts) >= 3 and parts[-2] in _SECOND_LEVEL and len(parts[-1]) == 2:
-        return ".".join(parts[-3:])
-    return ".".join(parts[-2:])
+    """The registrable part of a host by the Public Suffix List, private section included:
+    `pay.shopwave.example` -> `shopwave.example`, but `mystore.myshopify.com` stays
+    `mystore.myshopify.com`, because each store on a shared platform is its own site.
+    Empty for a bare public suffix such as `myshopify.com`."""
+    return str(_PSL.privatesuffix(host) or "")
 
 
 def _term_re(term: str) -> re.Pattern[str]:
@@ -125,6 +134,11 @@ class Target:
             if not _BRAND_RE.match(brand) or len(brand) < MIN_BRAND:
                 raise ConfigError("a brand name is 3 to 40 letters, digits, spaces or .&'-")
         target = cls(domain=host, brands=clean)
+        if not target.registrable:
+            raise ConfigError(
+                f"{host} is a shared platform's suffix; give the store's own address, "
+                "such as mystore." + host
+            )
         if len(target.label) < MIN_LABEL and not clean:
             raise ConfigError(
                 f"the name {target.label!r} is too short to search on its own; "
@@ -154,7 +168,8 @@ class Target:
         return any(_term_re(term).search(lower) for term in self.terms)
 
     def owns(self, host: str) -> bool:
-        """The merchant's own domain or one of its subdomains."""
+        """The merchant's own domain or one of its subdomains (never another store on the
+        same shared platform)."""
         clean = host_of(host)
         return bool(clean) and registrable(clean) == self.registrable
 
@@ -166,7 +181,14 @@ class Target:
             return False
         tokens = set(re.split(r"[.-]", clean))
         names = {t.replace(" ", "") for t in self.terms if "." not in t}
-        return any(len(n) >= MIN_LABEL and n in tokens for n in names)
+        if any(len(n) >= MIN_LABEL and n in tokens for n in names):
+            return True
+        # Run together (`shopwavepay`, `myshopwave`): only for names long enough to be telling.
+        return any(
+            len(n) >= RUN_TOGETHER_MIN and (t.startswith(n) or t.endswith(n))
+            for n in names
+            for t in tokens
+        )
 
     @property
     def display_name(self) -> str:

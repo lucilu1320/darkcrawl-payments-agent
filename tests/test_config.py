@@ -55,3 +55,35 @@ def test_lookalikes_need_the_label_as_its_own_token() -> None:
     assert shop.imitates("shop-pay.example") and shop.imitates("login.shop.example.co")
     assert not shop.imitates("bigshop.com") and not shop.imitates("shopping.example")
     assert not shop.imitates("shop.example")  # its own domain is not a lookalike
+
+
+PLATFORMS = [
+    "mystore.myshopify.com",
+    "mystore.wixsite.com",
+    "mystore.blogspot.com",
+    "mystore.github.io",
+]
+
+
+@pytest.mark.parametrize("domain", PLATFORMS)
+def test_a_store_on_a_shared_platform_is_only_that_store(domain: str) -> None:
+    target = Target.parse(domain)
+    platform = domain.split(".", 1)[1]
+    assert target.registrable == domain and target.label == "mystore"
+    assert platform.split(".")[0] not in target.terms
+    assert not target.mentions(f"selling cards from {platform.split('.')[0]} stores")
+    assert target.mentions("mystore cards for sale")
+    other = f"othershop.{platform}"
+    assert not target.owns(other) and not target.imitates(other)
+
+
+def test_a_bare_platform_suffix_is_refused() -> None:
+    with pytest.raises(ConfigError, match="shared"):
+        Target.parse("myshopify.com")
+
+
+def test_run_together_lookalikes_need_a_long_label() -> None:
+    target = Target.parse("shopwave.example")
+    assert target.imitates("shopwavepay.example") and target.imitates("myshopwave.example")
+    short = Target.parse("shop.example")
+    assert not short.imitates("bigshop.com") and not short.imitates("shopify.example")
