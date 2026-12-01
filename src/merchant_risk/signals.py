@@ -6,7 +6,7 @@ and shown to the model only inside an `<untrusted_data>` block whose delimiters 
 """
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
 from merchant_risk.config import MAX_SIGNALS, SNIPPET_CHARS, Target
@@ -95,6 +95,17 @@ class SignalStore:
     @property
     def signals(self) -> list[Signal]:
         return list(self._by_key.values())
+
+    def get(self, key: str) -> Signal | None:
+        return self._by_key.get(key)
+
+    def update_facts(self, key: str, facts: dict[str, str]) -> Signal:
+        """The same signal (same id) with some facts replaced, such as a stronger match."""
+        signal = self._by_key[key]
+        cleaned = {k: clean_untrusted(v, 120) for k, v in facts.items() if v}
+        updated = replace(signal, facts={**signal.facts, **cleaned})
+        self._by_key[key] = updated
+        return updated
 
     def add(
         self,

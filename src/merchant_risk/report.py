@@ -26,9 +26,10 @@ SAFETY_LINES = (
     "(a name-only match needs human review), and other companies' domains are removed.",
     "Only instructed, not enforced: the model is told not to write personal names or street "
     "addresses, which no pattern can reliably catch.",
-    "An offer the code could not confirm is low confidence and marked 'needs human review'; "
-    "it can raise the risk to elevated, never to high, and an action resting only on such "
-    "findings is marked 'verify first' and is never more urgent than this week.",
+    "A finding the code could not confirm is marked 'needs human review': an unconfirmed offer "
+    "is low confidence (elevated risk at most); a real offer on a page that tried to steer "
+    "automated analysis stays at least medium. An action resting only on such findings is "
+    "marked 'verify first' and is never more urgent than this week.",
     "Actions come only from the versioned control catalogue; the model never chooses one.",
 )
 

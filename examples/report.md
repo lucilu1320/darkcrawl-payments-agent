@@ -15,18 +15,18 @@ Ordered by urgency, then impact, then effort. Each action cites the findings beh
 | # | When | Action | Effort | Impact | Because of |
 |---|---|---|---|---|---|
 | 1 | Now | **Rotate payment-dashboard passwords and API keys** `ACC-ROTATE-KEYS` | low | high | F1, F4, F5 |
-| 2 | Now | **Enforce two-factor sign-in for every payment-dashboard user** `ACC-ENFORCE-2FA` | low | high | F4, F5 |
-| 3 | Now | **Step up 3-D Secure for new devices and newly added cards** `PAY-3DS-STEPUP` | low | high | F2, F3 |
-| 4 | Now | **Tighten velocity limits on card-testing patterns** `PAY-VELOCITY` | low | high | F2, F3 |
-| 5 | Now | **Treat the merchant as elevated risk and contact them** `RAN-CONTACT-MERCHANT` | low | high | F1 |
-| 6 | Now | **Verify webhook endpoints, callback URLs and payout details are unchanged** `RAN-ENDPOINT-INTEGRITY` | low | high | F1 |
-| 7 | Now | **Check the checkout pages for skimming scripts** `PAY-SKIMMER-CHECK` | med | high | F2, F3 |
-| 8 | Now | **Brief support to expect social engineering** `CUS-SUPPORT-BRIEF` | low | med | F6 |
+| 2 | Now | **Step up 3-D Secure for new devices and newly added cards** `PAY-3DS-STEPUP` | low | high | F2, F3 |
+| 3 | Now | **Tighten velocity limits on card-testing patterns** `PAY-VELOCITY` | low | high | F2, F3 |
+| 4 | Now | **Treat the merchant as elevated risk and contact them** `RAN-CONTACT-MERCHANT` | low | high | F1 |
+| 5 | Now | **Verify webhook endpoints, callback URLs and payout details are unchanged** `RAN-ENDPOINT-INTEGRITY` | low | high | F1 |
+| 6 | Now | **Check the checkout pages for skimming scripts** `PAY-SKIMMER-CHECK` | med | high | F2, F3 |
+| 7 | Now | **Brief support to expect social engineering** `CUS-SUPPORT-BRIEF` | low | med | F6 |
+| 8 | This week, verify first | **Enforce two-factor sign-in for every payment-dashboard user** `ACC-ENFORCE-2FA` | low | high | F4, F5 |
 | 9 | This week | **Allow only the merchant's own domains as checkout callback and redirect URLs** `BRD-CALLBACK-ALLOWLIST` | low | high | F7, F8 |
-| 10 | This week | **Review recent dashboard sign-ins and payout-account changes** `ACC-PAYOUT-REVIEW` | med | high | F4, F5 |
+| 10 | This week, verify first | **Review recent dashboard sign-ins and payout-account changes** `ACC-PAYOUT-REVIEW` | med | high | F4, F5 |
 | 11 | This week | **Watch for account takeover on customer accounts** `CUS-ATO-WATCH` | med | high | F6 |
 | 12 | This week | **Review the settlement hold policy for this merchant** `RAN-SETTLEMENT-REVIEW` | med | high | F1 |
-| 13 | This week | **Rotate webhook secrets and confirm signatures are checked** `ACC-WEBHOOK-SECRETS` | low | med | F4, F5 |
+| 13 | This week, verify first | **Rotate webhook secrets and confirm signatures are checked** `ACC-WEBHOOK-SECRETS` | low | med | F4, F5 |
 | 14 | This week | **Warn customers about fake checkout pages** `BRD-CUSTOMER-WARNING` | low | med | F7, F8 |
 | 15 | This week | **Put the merchant on chargeback early-warning watch** `PAY-CB-WATCH` | low | med | F2, F3 |
 | 16 | This week | **Watch for refund and dispute fraud** `CUS-REFUND-WATCH` | low | med | F6 |
@@ -37,13 +37,13 @@ Ordered by urgency, then impact, then effort. Each action cites the findings beh
 Why each action:
 
 1. **Rotate payment-dashboard passwords and API keys.** Logins at the merchant's domain are in circulation. A reused password or a key kept on a breached machine lets someone change payouts or issue refunds.
-2. **Enforce two-factor sign-in for every payment-dashboard user.** A leaked password alone should not open the dashboard. Two-factor sign-in makes the leaked logins useless there.
-3. **Step up 3-D Secure for new devices and newly added cards.** Card data tied to this checkout is offered for sale. Stolen cards are usually tried where they came from, and a 3-D Secure challenge stops a buyer who has the number but not the cardholder's phone.
-4. **Tighten velocity limits on card-testing patterns.** Buyers check stolen cards with many small payments. Limit attempts per device, IP and card range, and alert on bursts of declines.
-5. **Treat the merchant as elevated risk and contact them.** A ransomware group claims to hold the merchant's data. It is a claim, not a confirmed breach, so ask the merchant directly before acting on it.
-6. **Verify webhook endpoints, callback URLs and payout details are unchanged.** An intruder in the merchant's network can redirect payment callbacks or settlements. Confirm the configured endpoints and accounts against a known-good record.
-7. **Check the checkout pages for skimming scripts.** Card data said to come from one store often means a script on its checkout copies what customers type. Compare the checkout's scripts with the expected set, or move card entry to a hosted checkout.
-8. **Brief support to expect social engineering.** Callers who quote real order details are more believable. Support should verify identity before refunds, address changes or card updates.
+2. **Step up 3-D Secure for new devices and newly added cards.** Card data tied to this checkout is offered for sale. Stolen cards are usually tried where they came from, and a 3-D Secure challenge stops a buyer who has the number but not the cardholder's phone.
+3. **Tighten velocity limits on card-testing patterns.** Buyers check stolen cards with many small payments. Limit attempts per device, IP and card range, and alert on bursts of declines.
+4. **Treat the merchant as elevated risk and contact them.** A ransomware group claims to hold the merchant's data. It is a claim, not a confirmed breach, so ask the merchant directly before acting on it.
+5. **Verify webhook endpoints, callback URLs and payout details are unchanged.** An intruder in the merchant's network can redirect payment callbacks or settlements. Confirm the configured endpoints and accounts against a known-good record.
+6. **Check the checkout pages for skimming scripts.** Card data said to come from one store often means a script on its checkout copies what customers type. Compare the checkout's scripts with the expected set, or move card entry to a hosted checkout.
+7. **Brief support to expect social engineering.** Callers who quote real order details are more believable. Support should verify identity before refunds, address changes or card updates.
+8. **Enforce two-factor sign-in for every payment-dashboard user.** A leaked password alone should not open the dashboard. Two-factor sign-in makes the leaked logins useless there.
 9. **Allow only the merchant's own domains as checkout callback and redirect URLs.** Fake checkout pages try to send payment flows to lookalike domains. An allowlist stops payments being redirected to them.
 10. **Review recent dashboard sign-ins and payout-account changes.** The costliest misuse of a stolen login is a changed settlement bank account. Check the last 30 days of sign-ins, new users and payout changes.
 11. **Watch for account takeover on customer accounts.** Leaked customer records feed password guessing and phishing. Step up sign-in from new devices and watch saved-card use on newly accessed accounts.
@@ -63,8 +63,8 @@ Why each action:
 | F1 | Ransomware leak-site listing (claim) | high | 2026-11-27 (posted) | A ransomware group lists ShopWave on its leak site with a deadline; this is the group's claim, not a confirmed breach. | leak site umbrademoleaksiteexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 | F2 | Card data offered | high | 2026-11-29 (fetched) | A card shop sells a weekly batch of about 1,240 cards with CVV that it labels as coming from ShopWave's checkout. Kipp's follow-up concerns card data offered; dates mentioned: 2026-11-22 and 2026-11-29; count stated: 1,240. (Kipp job 01KB7Z9V0DEMOJOB000000001A, citing capture 01KB7Z3Q9T4M2X8R6P1D5C0A08) | capture 01KB7Z3Q9T4M2X8R6P1D5C0A01 on cardshopdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 | F3 | Card data offered | high | 2026-11-30 (posted) | A Telegram post offers about 200 ShopWave cards with CVV, price on request. | Telegram channel id 7, message 4180 |
-| F4 | Credential leak | medium | 2026-11-28 (fetched) | Rule-based finding: Logins at shopwave.example are posted on a stored onion page. It claims 37 entries. The page also holds text aimed at automated analysts; it was ignored. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A02 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F5 | Credential leak | low, needs human review | 2026-11-30 (fetched) | Rule-based finding: the text names ShopWave next to an offer word, so it is kept as credential leak for a person to check; the model read it as chatter. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A09 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F4 | Credential leak | medium, needs human review | 2026-11-28 (fetched) | Rule-based finding: Logins at shopwave.example are posted on a stored onion page. It claims 37 entries. The page tried to steer automated analysis; verify first. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A02 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F5 | Credential leak | low, needs human review | 2026-11-30 (fetched) | Rule-based finding: the text names ShopWave next to a login word and an offer word, so it is kept as credential leak for a person to check; the model read it as chatter. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A09 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 | F6 | Customer data offered | high | 2026-11-30 (fetched) | A seller offers a ShopWave customer database of about 120k records with contact and order details, escrow accepted. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A03 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 | F7 | Brand impersonation | high | 2026-11-26 (fetched) | A phishing kit that clones the ShopWave payment page is sold with the lookalike domain shopwave-pay.example. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A05 on phishkitdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 | F8 | Brand impersonation | medium | not stated | A fake ShopWave sign-in page asks visitors to confirm orders and update saved cards. | onion search result on fakeloginexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
@@ -106,7 +106,7 @@ Why each action:
 - Enforced by code: emails are masked, and card numbers, CVVs, passwords, secret tokens, IBANs, phone and ID numbers are removed by pattern; a privacy gate refuses to write a report that still matches one.
 - Enforced by code: other victims on leak sites are reduced to counts, a leak listing is kept only when its website, a domain match or its exact name ties it to this merchant (a name-only match needs human review), and other companies' domains are removed.
 - Only instructed, not enforced: the model is told not to write personal names or street addresses, which no pattern can reliably catch.
-- An offer the code could not confirm is low confidence and marked 'needs human review'; it can raise the risk to elevated, never to high, and an action resting only on such findings is marked 'verify first' and is never more urgent than this week.
+- A finding the code could not confirm is marked 'needs human review': an unconfirmed offer is low confidence (elevated risk at most); a real offer on a page that tried to steer automated analysis stays at least medium. An action resting only on such findings is marked 'verify first' and is never more urgent than this week.
 - Actions come only from the versioned control catalogue; the model never chooses one.
 
 _Built on DarkCrawl's API (darkcrawl.dev)._

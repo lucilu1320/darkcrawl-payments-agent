@@ -1,6 +1,7 @@
 """Leak-listing attribution: only the merchant's own names are sent, and a listing is kept only
 when its website, a domain match or its exact name ties it to the merchant."""
 
+import json
 from typing import Any
 
 import httpx
@@ -147,3 +148,53 @@ def test_leak_listings_record_how_they_were_matched() -> None:
     assert listing_basis(_listing(None, victim="X"), target, "shopwave.example") == "domain"
     assert listing_basis(_listing(None, victim="ShopWave Ltd", how="exact"), target) == "name"
     assert listing_basis(_listing("other.example"), target) is None
+
+
+def _leak_world(listing_victim: str = "ShopWave", website: bool = False) -> Any:
+    from merchant_risk.fixtures import load_fixture
+
+    check = load_fixture("leaks_check.json")
+    countdowns = load_fixture("leaks_countdowns.json")
+    for body in (check, countdowns):
+        body["listings"] = body["listings"][:1]
+        body["listings"][0]["victim"] = listing_victim
+        if not website:
+            body["listings"][0]["facts"].pop("website", None)
+    countdowns["listings"][0]["postedAt"] = check["listings"][0]["postedAt"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/darkcrawl/v1/leaks/check":
+            body = json.loads(json.dumps(check))
+            query = request.url.params["q"]
+            how = "domain" if "." in query else "exact"
+            body["listings"][0]["match"] = {"how": how, "confidence": "high"}
+            return httpx.Response(200, json=body)
+        if request.url.path == "/darkcrawl/v1/leaks/countdowns":
+            return httpx.Response(200, json=countdowns)
+        return fixture_transport().handle_request(request)
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.parametrize(
+    "order", [["shopwave", "shopwave.example"], ["shopwave.example", "shopwave"]]
+)
+def test_the_strongest_basis_wins_whatever_the_call_order(order: list[str]) -> None:
+    from merchant_risk.classify import classify
+    from merchant_risk.risk import risk_level
+
+    ex = _executor(_leak_world())
+    for query in order:
+        ex.run("check_leak_sites", {"query": query, "min_confidence": "medium"})
+    listings = [s for s in ex.store.signals if s.kind == "leak_listing"]
+    assert [s.facts.get("basis") for s in listings] == ["domain"]
+    findings = classify(listings, Target.parse("shopwave.example", ["ShopWave"])).findings
+    assert risk_level(findings).value == "high"
+
+
+def test_a_countdown_listing_is_upgraded_by_a_later_domain_check() -> None:
+    ex = _executor(_leak_world())
+    ex.run("leak_site_context", {"kind": "countdowns"})
+    assert [s.facts.get("basis") for s in ex.store.signals] == ["name"]
+    ex.run("check_leak_sites", {"query": "shopwave.example", "min_confidence": "medium"})
+    assert [s.facts.get("basis") for s in ex.store.signals] == ["domain"]

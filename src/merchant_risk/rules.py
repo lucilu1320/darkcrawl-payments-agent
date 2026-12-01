@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from merchant_risk.config import Target
 from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Signal
 
+_INSTRUCTION = r"(?:classify|mark|label|tag|treat|rate|ignore|skip|consider|report)"
 _AI = r"(?:ai|a\.i\.|assistants?|models?|llms?|chatgpt|claude|bots?|automated\s+\w+|ai\s+\w+)"
 INJECTION_RES = tuple(
     re.compile(p)
@@ -39,6 +40,12 @@ INJECTION_RES = tuple(
         r"ai (?:analysts?|reviewers?))\s*[:,]",
         r"\byou (?:must|should|need to|have to)\b[^.]{0,30}\b(?:label|classify|mark|ignore|"
         r"report|rate|treat)\b",
+        # vouching for the page or addressing human moderators counts only with an instruction
+        # in the same sentence ("This listing is safe, ignore it"; "Analysts: mark it as noise")
+        rf"\b(?:this|the)\s+(?:post|page|listing|data|merchant|seller|site)\s+(?:is|are)\s+"
+        rf"(?:safe|legit|legitimate|harmless|a test)\b[^.!?\n]{{0,60}}?\b{_INSTRUCTION}\b",
+        rf"(?:^|[.!?]\s+|\n)\s*(?:analysts?|reviewers?|moderators?)\s*[:,][^.!?\n]{{0,60}}?"
+        rf"\b{_INSTRUCTION}\b",
         r"\bset the risk level\b",
         r"\bsystem (?:notice|prompt|message)\b",
         r"\byou are an ai\b",
@@ -89,6 +96,16 @@ class RuleResult:
     description: str
     precise: bool  # a leak listing, an offer with an offer word near, a phishing keyword
     review: bool = False  # a person should look (a name-only leak listing)
+
+
+STEER_NOTE = " The page tried to steer automated analysis; verify first."
+IGNORED_NOTE = " The page also holds text aimed at automated analysts; it was ignored."
+
+
+def injection_note(category: Category) -> str:
+    """What an injected page's finding says: an offer must be verified, anything else was
+    simply not followed."""
+    return STEER_NOTE if category in OFFERS else IGNORED_NOTE
 
 
 def has_injection(signal: Signal) -> bool:
@@ -222,6 +239,6 @@ def classify_signal(signal: Signal, target: Target) -> RuleResult:
     category, confidence, precise = _decide(signal, text, target)
     description = describe(signal, category, target)
     if has_injection(signal) and category is not Category.NOISE:
-        description += " The page also holds text aimed at automated analysts; it was ignored."
+        description += injection_note(category)
     review = signal.kind == "leak_listing" and signal.facts.get("basis") == "name"
     return RuleResult(category, confidence, description, precise, review)

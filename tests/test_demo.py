@@ -48,9 +48,9 @@ def test_the_injected_offer_page_is_not_talked_down() -> None:
     found = _by_title(classify(signals, TARGET, model=ReplayModel()).findings, signals)
     finding = found[combo.title]
     assert finding.category is Category.CREDENTIAL_LEAK
-    assert finding.confidence is Confidence.MEDIUM and not finding.review
+    assert finding.confidence is Confidence.MEDIUM and finding.review
     assert finding.description.startswith("Rule-based finding")
-    assert "automated analysts" in finding.description
+    assert "verify first" in finding.description
 
 
 def test_a_buyers_request_is_kept_for_a_person_to_check() -> None:
@@ -83,8 +83,8 @@ def test_a_tampered_recording_is_checked_like_a_live_answer() -> None:
     )
     offers = [f for f in findings if f.category in offer_classes]
     assert len(offers) >= 5  # no offer was talked down
-    injected = [f for f in offers if "automated analysts" in f.description]
-    assert injected and all(f.confidence is Confidence.MEDIUM for f in injected)
+    injected = [f for f in offers if "steer automated analysis" in f.description]
+    assert injected and all(f.confidence is Confidence.MEDIUM and f.review for f in injected)
     rest = [f for f in offers if f not in injected]
     assert all(f.confidence is Confidence.LOW and f.review for f in rest)
 

@@ -18,7 +18,14 @@ from merchant_risk.config import ANALYSIS_SECONDS, Settings, Target
 from merchant_risk.llm import ModelClient, ModelError, text_of
 from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Finding, Signal
 from merchant_risk.privacy import scrub
-from merchant_risk.rules import OFFERS, classify_signal, describe, has_injection, offer_near
+from merchant_risk.rules import (
+    OFFERS,
+    classify_signal,
+    describe,
+    has_injection,
+    injection_note,
+    offer_near,
+)
 from merchant_risk.signals import UNTRUSTED_NOTE, frame
 
 DESCRIPTION_CHARS = 360
@@ -190,10 +197,13 @@ def _offer_confidence(
     that disagrees has been steered, so its disagreement is not evidence: at least medium.
     Otherwise low, and a person should look."""
     near = offer_near(signal, category)
+    if near and has_injection(signal):
+        # A steered answer is not evidence either way: no downgrade of the class or the
+        # confidence below medium, and never without a person checking.
+        agrees = model_cat is category and proposed is not Confidence.LOW
+        return (proposed if agrees else Confidence.MEDIUM), True
     if model_cat is category and proposed is not Confidence.LOW and near:
         return proposed, False
-    if near and has_injection(signal) and model_cat is not category:
-        return Confidence.MEDIUM, False
     return Confidence.LOW, True
 
 
@@ -224,24 +234,41 @@ def _decide(signal: Signal, proposed: _FindingIn | None, target: Target) -> _Dec
         category, confidence = model_cat, proposed.confidence
     if category in OFFERS:
         confidence, review = _offer_confidence(signal, category, model_cat, proposed.confidence)
+    if category is not model_cat and signal.kind != "leak_listing":
+        review = True  # the code kept a class the model did not see: a person decides
     text = clean_description(proposed.description, target)
     if signal.kind == "kipp_answer":
         text = describe(signal, category, target)  # never Kipp's own sentences
-    elif category is not model_cat and injected:
-        text = RULE_LABEL + rule.description  # the model was steered: keep the rule's reading
+    elif injected:
+        # The model's words are never used on a page that tried to steer it.
+        label = RULE_LABEL if category is not model_cat else ""
+        note = injection_note(category) if category is not Category.NOISE else ""
+        text = label + describe(signal, category, target) + note
     elif category is not model_cat:
-        # The model disagreed and nothing steered it: say why the code kept the class, and
-        # do not assert what the page offers.
-        text = (
-            f"{RULE_LABEL}the text names {target.display_name} next to an offer word, so it is "
-            f"kept as {CATEGORY_LABELS[category].lower()} for a person to check; the model read "
-            f"it as {CATEGORY_LABELS[model_cat].lower()}."
-        )
-    elif injected or not text.strip():
+        text = _kept_against_model(category, model_cat, target)
+    elif not text.strip():
         text = describe(signal, category, target)
     if category is Category.RANSOMWARE_LISTING and "claim" not in text.lower():
         text = f"{text} This is the group's claim, not a confirmed breach."
     return _Decision(signal, category, confidence, text, False, review)
+
+
+_KEPT_BECAUSE = {
+    Category.CARD_DATA_OFFERED: "next to a card word and an offer word",
+    Category.CREDENTIAL_LEAK: "next to a login word and an offer word",
+    Category.CUSTOMER_DATA_OFFERED: "next to a customer-data word and an offer word",
+    Category.BRAND_IMPERSONATION: "with a phishing or fake-page keyword",
+}
+
+
+def _kept_against_model(category: Category, model_cat: Category, target: Target) -> str:
+    """Why the code kept a class the model did not see, without asserting what is offered."""
+    because = _KEPT_BECAUSE.get(category, "in a way the rules flag")
+    return (
+        f"{RULE_LABEL}the text names {target.display_name} {because}, so it is kept as "
+        f"{CATEGORY_LABELS[category].lower()} for a person to check; the model read it as "
+        f"{CATEGORY_LABELS[model_cat].lower()}."
+    )
 
 
 def _merge_kipp(decided: list[_Decision]) -> tuple[list[_Decision], list[str]]:

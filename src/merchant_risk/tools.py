@@ -13,9 +13,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from merchant_risk.config import (
-    ANSWER_CHARS,
-    KIPP_POLL_INTERVAL_S,
-    KIPP_POLL_SECONDS,
     MAX_RESULTS_PER_CALL,
     Target,
 )
@@ -26,6 +23,7 @@ from merchant_risk.darkcrawl import (
     LeakListing,
     MessageHit,
 )
+from merchant_risk.kipp import ask_kipp
 from merchant_risk.leakview import (
     LEAK_GUIDANCE,
     NOT_FOUND,
@@ -171,6 +169,9 @@ class ToolOutcome:
     is_error: bool = False
 
 
+_BASIS_RANK = {"website": 3, "domain": 2, "name": 1}
+
+
 class ToolInputError(ValueError):
     pass
 
@@ -235,23 +236,30 @@ class ToolExecutor:
         return new, old
 
     def _add_listing(self, listing: LeakListing, query: str = "") -> tuple[Signal | None, bool]:
+        """A listing seen twice keeps one signal, upgraded to the stronger tie to the merchant
+        (website > domain > name), whatever order the calls came in."""
         posted = listing.posted_at.value if listing.posted_at else None
         hosts = [onion_host(s.host or s.listing_url or "") for s in listing.leak_sites]
         host = next((h for h in hosts if h), "")
+        key = f"leak:{listing.group}:{posted or listing.first_seen_by_dark_crawl}"
+        tie = {
+            "match": listing.match.confidence if listing.match else "medium",
+            "basis": listing_basis(listing, self.target, query) or "",
+        }
+        known = self.store.get(key)
+        if known is not None:
+            if _BASIS_RANK.get(tie["basis"], 0) > _BASIS_RANK.get(known.facts.get("basis", ""), 0):
+                return self.store.update_facts(key, tie), False
+            return known, False
         return self.store.add(
-            key=f"leak:{listing.group}:{posted or listing.first_seen_by_dark_crawl}",
+            key=key,
             kind="leak_listing",
             title=f"Leak-site listing by group {listing.group[:48]}",
             text=listing_signal_text(listing),
             source_ref=f"leak site {host}" if host else "DarkCrawl leak library (no leak site)",
             date=posted or listing.first_seen_by_dark_crawl or "",
             date_kind="posted" if posted else "fetched",
-            facts={
-                "group": listing.group[:48],
-                "status": listing.status,
-                "match": listing.match.confidence if listing.match else "medium",
-                "basis": listing_basis(listing, self.target, query) or "",
-            },
+            facts={"group": listing.group[:48], "status": listing.status, **tie},
         )
 
     def _check_leaks(self, raw: dict[str, Any]) -> ToolOutcome:
@@ -355,43 +363,15 @@ class ToolExecutor:
             raise ToolInputError("Kipp has already been asked once in this run")
         question = self._guard(args.question)
         self.kipp_used = True
-        job = self.client.start_agent(question)
-        give_up = min(self.monotonic() + KIPP_POLL_SECONDS, self.deadline)
-        status = self.client.agent_status(job.id)
-        while status.status == "processing" and self.monotonic() + KIPP_POLL_INTERVAL_S < give_up:
-            self.sleep(KIPP_POLL_INTERVAL_S)
-            status = self.client.agent_status(job.id)
-        if status.status != "completed":
-            if status.status == "processing":
-                self._cancel(job.id)
-                return ToolOutcome("ask_kipp: Kipp did not finish in time; it was cancelled.", True)
-            return ToolOutcome("ask_kipp: Kipp failed; continue without it.", True)
-        answer = str((status.data or {}).get("answer", ""))
-        first = next((s for s in status.sources if safe_id(s.scrape_id)), None)
-        cited = safe_id(first.scrape_id) if first else None
-        signal = self.store.add(
-            key=f"kipp:{job.id}",
-            kind="kipp_answer",
-            title="Kipp follow-up answer",
-            text=answer,
-            source_ref=f"Kipp job {job.id}" + (f", citing capture {cited}" if cited else ""),
-            date=first.fetched_at or "" if first else "",
-            refs=tuple(
-                r
-                for src in status.sources
-                for r in (f"capture {safe_id(src.scrape_id) or ''}", onion_host(src.url))
-                if r and r != "capture "
-            ),
-            text_limit=ANSWER_CHARS,
+        header, is_error, added = ask_kipp(
+            self.client,
+            self.store,
+            question,
+            deadline=self.deadline,
+            sleep=self.sleep,
+            monotonic=self.monotonic,
         )
-        new, old = self._keep([signal])
-        return self._report(
-            f"ask_kipp: answered, citing {len(status.sources)} source(s).", new, old
-        )
-
-    def _cancel(self, job_id: str) -> None:
-        """Best effort: a job that cannot be cancelled still stops at DarkCrawl's own limits."""
-        try:
-            self.client.cancel_agent(job_id)
-        except DarkCrawlError:
-            return
+        if added is None:
+            return ToolOutcome(header, is_error)
+        new, old = self._keep([added])
+        return self._report(header, new, old)
