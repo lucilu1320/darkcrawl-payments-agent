@@ -75,14 +75,22 @@ def listing_names_merchant(listing: LeakListing, target: Target, query: str = ""
     if hosts:
         return False
     by_domain = match is not None and match.how == "domain" and match.confidence == "high"
-    if by_domain and query and target.owns(query):
-        return True
+    if by_domain and query in {target.domain, target.registrable}:
+        return True  # exact strings only: never a host parsed out of the model's text
     victim_host = host_of(listing.victim)
     if victim_host and target.owns(victim_host):
         return True
     label = target.label if len(target.label) >= MIN_LABEL else ""
     names = {_core_name(n) for n in (label, *target.brands)} - {""}
     return _core_name(listing.victim) in names
+
+
+def leak_query(raw: str, target: Target) -> str | None:
+    """The leak check takes only the merchant's own names, exactly: its domain, its
+    registrable domain, its name or a brand. The string checked is the string sent, and no
+    host is ever parsed out of it (so `evil.example@shopwave.example` is refused)."""
+    query = " ".join(raw.split()).lower()
+    return query if query in {target.domain, target.registrable, *target.terms} else None
 
 
 def time_left_text(seconds: int) -> str:

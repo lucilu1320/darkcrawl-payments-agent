@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from merchant_risk.config import MAX_SIGNALS, SNIPPET_CHARS
+from merchant_risk.config import MAX_SIGNALS, SNIPPET_CHARS, Target
 from merchant_risk.models import Signal
 from merchant_risk.privacy import scrub
 
@@ -65,9 +65,13 @@ def capture_ref(capture_id: str | None, url_or_host: str) -> str:
     return f"onion search result on {host}" if host else "onion search result"
 
 
-def telegram_ref(channel: str, message_id: int) -> str:
-    name = channel if _CHANNEL_RE.match(channel) else "unnamed channel"
-    return f"Telegram @{name}, message {int(message_id)}"
+def telegram_ref(channel: str, channel_id: str | int, message_id: int, target: Target) -> str:
+    """A channel is shown by name only when the name is about the merchant; otherwise by
+    DarkCrawl's channel id, so a report does not advertise a card-selling channel."""
+    clean_id = re.sub(r"[^0-9A-Za-z_-]", "", str(channel_id))[:32] or "unknown"
+    if _CHANNEL_RE.match(channel) and target.mentions(channel.replace("_", " ")):
+        return f"Telegram @{channel}, message {int(message_id)}"
+    return f"Telegram channel id {clean_id}, message {int(message_id)}"
 
 
 def frame(signal: Signal) -> str:
@@ -103,6 +107,7 @@ class SignalStore:
         date: str,
         date_kind: str = "fetched",
         facts: dict[str, str] | None = None,
+        refs: tuple[str, ...] = (),
         text_limit: int = SNIPPET_CHARS,
     ) -> tuple[Signal | None, bool]:
         """The stored signal and whether it is new. None when the store is full."""
@@ -120,6 +125,7 @@ class SignalStore:
             date=date_only(date),
             date_kind=date_kind,
             facts={k: clean_untrusted(v, 120) for k, v in (facts or {}).items() if v},
+            refs=tuple(r for r in refs if r),
         )
         self._by_key[key] = signal
         return signal, True

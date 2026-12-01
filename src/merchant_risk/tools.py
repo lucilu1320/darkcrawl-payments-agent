@@ -31,6 +31,7 @@ from merchant_risk.leakview import (
     NOT_FOUND,
     group_activity,
     group_name,
+    leak_query,
     listing_names_merchant,
     listing_signal_text,
     time_left_text,
@@ -253,10 +254,10 @@ class ToolExecutor:
 
     def _check_leaks(self, raw: dict[str, Any]) -> ToolOutcome:
         args = _LeakIn.model_validate(raw)
-        answer = self.client.leaks_check(
-            self._guard(args.query), min_confidence=args.min_confidence
-        )
-        query = args.query.strip().lower()
+        query = leak_query(args.query, self.target)
+        if query is None:
+            raise ToolInputError("the leak check takes only the merchant's domain or a brand")
+        answer = self.client.leaks_check(query, min_confidence=args.min_confidence)
         mine = [x for x in answer.listings if listing_names_merchant(x, self.target, query)]
         new, old = self._keep([self._add_listing(x) for x in mine])
         if not mine:
@@ -300,7 +301,8 @@ class ToolExecutor:
                 kind="telegram",
                 title=hit.title or hit.channel,
                 text=hit.snippet,
-                source_ref=telegram_ref(hit.channel, hit.message_id),
+                source_ref=telegram_ref(hit.channel, hit.channel_id, hit.message_id, self.target),
+                refs=(f"telegram {hit.channel_id}",),
                 date=hit.posted_at,
                 date_kind="posted",
             )
@@ -312,6 +314,7 @@ class ToolExecutor:
             text=hit.snippet,
             source_ref=capture_ref(capture, hit.host or hit.url),
             date=hit.fetched_at,
+            refs=(f"capture {capture}" if capture else "", onion_host(hit.host or hit.url)),
         )
 
     def _search_pages(self, raw: dict[str, Any]) -> ToolOutcome:
@@ -338,6 +341,7 @@ class ToolExecutor:
                     text=result.description,
                     source_ref=capture_ref(capture, result.url),
                     date=result.fetched_at or "",
+                    refs=(f"capture {capture}" if capture else "", onion_host(result.url)),
                 )
             )
         new, old = self._keep(added)
@@ -370,6 +374,12 @@ class ToolExecutor:
             text=answer,
             source_ref=f"Kipp job {job.id}" + (f", citing capture {cited}" if cited else ""),
             date=first.fetched_at or "" if first else "",
+            refs=tuple(
+                r
+                for src in status.sources
+                for r in (f"capture {safe_id(src.scrape_id) or ''}", onion_host(src.url))
+                if r and r != "capture "
+            ),
             text_limit=ANSWER_CHARS,
         )
         new, old = self._keep([signal])

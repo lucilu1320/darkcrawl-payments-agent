@@ -71,10 +71,9 @@ def test_leak_check_makes_a_claim_signal() -> None:
 
 
 def test_leak_check_not_found_says_not_safe() -> None:
-    ex = _executor()
-    outcome = ex.run(
-        "check_leak_sites", {"query": "shopwave-other.example", "min_confidence": "high"}
-    )
+    empty = {"found": False, "listings": [], "guidance": "x", "notFoundMeans": "x"}
+    ex = _executor(_serving({"/darkcrawl/v1/leaks/check": empty}))
+    outcome = ex.run("check_leak_sites", {"query": "shopwave", "min_confidence": "high"})
     assert "not a statement that the company is safe" in outcome.text
     assert ex.store.signals == []
 
@@ -106,7 +105,7 @@ def test_telegram_results_become_signals() -> None:
     ex.run("search_stored_pages", {"query": "shopwave.example", "source": "telegram"})
     [signal] = ex.store.signals
     assert signal.kind == "telegram" and "5555" not in signal.text
-    assert signal.source_ref == "Telegram @demo-cards-channel, message 4180"
+    assert signal.source_ref == "Telegram channel id 7, message 4180"
 
 
 def test_an_untrusted_text_cannot_close_its_frame() -> None:
@@ -341,3 +340,61 @@ def test_another_website_is_still_another_company() -> None:
 
     target = Target.parse("shopwave.example", ["ShopWave"])
     assert not listing_names_merchant(_listing("wavelogistics.example", victim="ShopWave"), target)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "evil.example@shopwave.example",
+        "https://shopwave.example.evil.example/",
+        "shopwave.example/path",
+        "shopwave.example:8443",
+        "shopwave.example.evil.example",
+        "ShopWave Logistics",
+    ],
+)
+def test_leak_checks_only_send_the_merchants_own_names(query: str) -> None:
+    seen: list[httpx.Request] = []
+    inner = fixture_transport()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return inner.handle_request(request)
+
+    ex = _executor(httpx.MockTransport(handler))
+    outcome = ex.run("check_leak_sites", {"query": query, "min_confidence": "medium"})
+    assert outcome.is_error and ex.store.signals == [] and seen == []
+
+
+def test_leak_check_sends_exactly_the_normalised_name() -> None:
+    seen: list[httpx.Request] = []
+    inner = fixture_transport()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return inner.handle_request(request)
+
+    ex = _executor(httpx.MockTransport(handler))
+    ex.run("check_leak_sites", {"query": "  ShopWave.EXAMPLE ", "min_confidence": "medium"})
+    assert seen[0].url.params["q"] == "shopwave.example"
+    assert len(ex.store.signals) == 1
+
+
+def test_attribution_never_trusts_a_crafted_query() -> None:
+    from merchant_risk.leakview import listing_names_merchant
+
+    target = Target.parse("shopwave.example", ["ShopWave"])
+    listing = _listing(None, victim="Other Corp")
+    for query in ("evil.example@shopwave.example", "https://shopwave.example.evil.example/"):
+        assert not listing_names_merchant(listing, target, query)
+
+
+def test_telegram_sources_show_a_channel_id_unless_it_names_the_merchant() -> None:
+    from merchant_risk.signals import telegram_ref
+
+    target = Target.parse("shopwave.example", ["ShopWave"])
+    assert (
+        telegram_ref("demo-cards-channel", "7", 4180, target)
+        == "Telegram channel id 7, message 4180"
+    )
+    assert telegram_ref("shopwave_deals", "9", 5, target) == "Telegram @shopwave_deals, message 5"
