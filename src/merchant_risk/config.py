@@ -52,6 +52,7 @@ class Settings:
     base_url: str = DEFAULT_BASE_URL
     max_tool_calls: int = 12
     max_seconds: int = 300
+    fallback: bool | None = None  # None: on for models that take it (llm.supports_fallback)
     darkcrawl_key: str | None = field(default=None, repr=False)
 
     @classmethod
@@ -59,7 +60,11 @@ class Settings:
         effort = os.environ.get("MERCHANT_RISK_EFFORT", "medium")
         if effort not in {"low", "medium", "high"}:
             raise ConfigError("MERCHANT_RISK_EFFORT must be low, medium or high")
+        fallback = os.environ.get("MERCHANT_RISK_FALLBACK", "auto").strip().lower()
+        if fallback not in {"auto", "on", "off"}:
+            raise ConfigError("MERCHANT_RISK_FALLBACK must be auto, on or off")
         return cls(
+            fallback=None if fallback == "auto" else fallback == "on",
             model=os.environ.get("MERCHANT_RISK_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
             effort=effort,
             base_url=_base_url(os.environ.get("DARKCRAWL_BASE_URL", DEFAULT_BASE_URL)),
@@ -74,9 +79,31 @@ class Settings:
         return missing if os.environ.get("ANTHROPIC_API_KEY") else [*missing, "ANTHROPIC_API_KEY"]
 
 
-def _registrable_label(domain: str) -> str:
-    parts = domain.split(".")
-    return parts[-3] if len(parts) >= 3 and parts[-2] in {"co", "com", "net", "org"} else parts[-2]
+_SECOND_LEVEL = {"co", "com", "net", "org", "gov", "ac", "edu"}
+MIN_LABEL = 4
+MIN_BRAND = 3
+
+
+def host_of(value: str) -> str:
+    """`https://www.Shopwave.example:443/x` -> `shopwave.example`; empty when not a host name."""
+    raw = value.strip().lower()
+    host = urlsplit(raw if "://" in raw else f"//{raw}").hostname or ""
+    host = host.removeprefix("www.")
+    return host if _HOST_RE.match(host) else ""
+
+
+def registrable(host: str) -> str:
+    """The registrable part of a host: `pay.shopwave.example` -> `shopwave.example`, and
+    `shop.example.co.in` -> `example.co.in`. A small fixed rule, not the full suffix list."""
+    parts = host.split(".")
+    if len(parts) >= 3 and parts[-2] in _SECOND_LEVEL and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def _term_re(term: str) -> re.Pattern[str]:
+    tail = r"(?![a-z0-9])(?!\.[a-z0-9])" if "." in term else r"(?![a-z0-9])"
+    return re.compile(rf"(?<![a-z0-9]){re.escape(term)}{tail}")
 
 
 @dataclass(frozen=True)
@@ -88,28 +115,58 @@ class Target:
 
     @classmethod
     def parse(cls, domain: str, brands: list[str] | tuple[str, ...] = ()) -> "Target":
-        raw = domain.strip().lower()
-        host = urlsplit(raw).hostname if "://" in raw else raw.split("/")[0]
-        host = (host or "").removeprefix("www.")
-        if not _HOST_RE.match(host):
+        host = host_of(domain)
+        if not host:
             raise ConfigError("the domain must be a plain host name such as shopwave.example")
         clean = tuple(dict.fromkeys(b.strip() for b in brands if b.strip()))
         if len(clean) > MAX_BRANDS:
             raise ConfigError(f"at most {MAX_BRANDS} brand names")
         for brand in clean:
-            if not _BRAND_RE.match(brand):
-                raise ConfigError("a brand name is 2 to 40 letters, digits, spaces or .&'-")
-        return cls(domain=host, brands=clean)
+            if not _BRAND_RE.match(brand) or len(brand) < MIN_BRAND:
+                raise ConfigError("a brand name is 3 to 40 letters, digits, spaces or .&'-")
+        target = cls(domain=host, brands=clean)
+        if len(target.label) < MIN_LABEL and not clean:
+            raise ConfigError(
+                f"the name {target.label!r} is too short to search on its own; "
+                "add the merchant's brand with --brand"
+            )
+        return target
+
+    @property
+    def registrable(self) -> str:
+        return registrable(self.domain)
 
     @property
     def label(self) -> str:
         """`shopwave` for `shopwave.example`: the word a lookalike domain or a post would use."""
-        return _registrable_label(self.domain)
+        return self.registrable.split(".")[0]
 
     @property
     def terms(self) -> tuple[str, ...]:
-        """Lower-case words that identify the merchant in a query or a text."""
-        return tuple(dict.fromkeys([self.domain, self.label, *(b.lower() for b in self.brands)]))
+        """Lower-case words that identify the merchant. A label under 4 letters is left out."""
+        label = [self.label] if len(self.label) >= MIN_LABEL else []
+        brands = [b.lower() for b in self.brands]
+        return tuple(dict.fromkeys([self.domain, self.registrable, *label, *brands]))
+
+    def mentions(self, text: str) -> bool:
+        """True when a term appears as a whole word (`shopwave`, not `myshopwaveclone`)."""
+        lower = text.lower()
+        return any(_term_re(term).search(lower) for term in self.terms)
+
+    def owns(self, host: str) -> bool:
+        """The merchant's own domain or one of its subdomains."""
+        clean = host_of(host)
+        return bool(clean) and registrable(clean) == self.registrable
+
+    def imitates(self, host: str) -> bool:
+        """A domain that is not the merchant's but carries its name as its own token
+        (`shopwave-pay.example`, not `myshopwave.example`)."""
+        clean = host_of(host)
+        if not clean or self.owns(clean):
+            return False
+        tokens = set(re.split(r"[.-]", clean))
+        names = {t.replace(" ", "") for t in self.terms if "." not in t}
+        return any(len(n) >= MIN_LABEL and n in tokens for n in names)
 
     @property
     def display_name(self) -> str:

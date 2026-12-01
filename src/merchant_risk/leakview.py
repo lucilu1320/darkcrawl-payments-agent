@@ -8,7 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 
-from merchant_risk.config import Target
+from merchant_risk.config import MIN_LABEL, Target, host_of
 from merchant_risk.darkcrawl import LeakListing
 from merchant_risk.signals import clean_untrusted, date_only
 
@@ -55,27 +55,33 @@ def _core_name(text: str) -> str:
     return " ".join(words)
 
 
-def listing_names_merchant(listing: LeakListing, target: Target) -> bool:
-    """True only when the listing is provably the merchant: a website fact that is the
-    merchant's domain, or a published victim name that is the domain or exactly the merchant's
-    name (legal forms such as Ltd or Pvt aside). A name that merely contains the brand, such as
-    another company called "<brand> Logistics", is not the merchant and is dropped."""
+def listing_names_merchant(listing: LeakListing, target: Target, query: str = "") -> bool:
+    """True only when the listing is provably the merchant:
+    - a website fact whose host is the merchant's domain or a subdomain of it (compared by
+      registrable host, so `https://www.shopwave.example/` counts), or
+    - DarkCrawl matched it `by domain` with high confidence for a query that was the merchant's
+      own domain, or
+    - its published name is the domain, or exactly the merchant's name (legal forms aside).
+    A website fact for another domain proves it is someone else. A name that merely contains the
+    brand, such as "<brand> Logistics", is not the merchant."""
     if listing.anonymous:
         return False
-    if listing.match is not None and listing.match.confidence not in STRONG_MATCHES:
+    match = listing.match
+    if match is not None and match.confidence not in STRONG_MATCHES:
         return False
-    websites = {
-        (f.value or "").strip().lower().removeprefix("www.")
-        for f in listing.facts.get("website", [])
-    }
-    if target.domain in websites:
+    hosts = {host_of(f.value or "") for f in listing.facts.get("website", [])} - {""}
+    if any(target.owns(h) for h in hosts):
         return True
-    if websites and target.domain not in websites:
+    if hosts:
         return False
-    victim = listing.victim.strip().lower().removeprefix("www.")
-    if victim == target.domain:
+    by_domain = match is not None and match.how == "domain" and match.confidence == "high"
+    if by_domain and query and target.owns(query):
         return True
-    names = {_core_name(n) for n in (target.label, *target.brands)} - {""}
+    victim_host = host_of(listing.victim)
+    if victim_host and target.owns(victim_host):
+        return True
+    label = target.label if len(target.label) >= MIN_LABEL else ""
+    names = {_core_name(n) for n in (label, *target.brands)} - {""}
     return _core_name(listing.victim) in names
 
 
