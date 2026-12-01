@@ -5,7 +5,11 @@ Shapes follow DarkCrawl's README (Leak library, Search stored captures, Search o
 breaks a run. Errors carry DarkCrawl's code and status, never the key.
 """
 
+import json
+import random
 import re
+import time
+from collections.abc import Callable
 from typing import Any, Literal
 
 import httpx
@@ -15,6 +19,8 @@ from pydantic.alias_generators import to_camel
 from merchant_risk.config import HTTP_TIMEOUT_S
 
 MAX_BODY_BYTES = 5_000_000
+RETRY_STATUSES = {429, 503}
+MAX_RETRY_WAIT_S = 10.0
 _JOB_ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,64}$")
 
 
@@ -150,23 +156,29 @@ class AgentStatus(_Model):
 _CODE_RE = re.compile(r"^[A-Z][A-Z_]{1,39}$")
 
 
-def _error_from(response: httpx.Response) -> DarkCrawlError:
+def _error_from(status: int, body: bytes) -> DarkCrawlError:
     """DarkCrawl's status and error code only. The envelope's free-text `error` is never kept:
     it can carry text from a page, and this message reaches the model and the report."""
-    status = response.status_code
     if status == 401:
         return DarkCrawlError("DarkCrawl refused the API key", status=401, code="UNAUTHORIZED")
     try:
-        body = response.json()
+        parsed = json.loads(body)
     except ValueError:
-        body = None
-    raw = str(body.get("code", "")) if isinstance(body, dict) else ""
+        parsed = None
+    raw = str(parsed.get("code", "")) if isinstance(parsed, dict) else ""
     code = raw if _CODE_RE.match(raw) else "HTTP_ERROR"
     return DarkCrawlError(f"DarkCrawl answered HTTP {status} {code}", status=status, code=code)
 
 
+def _retry_after(headers: httpx.Headers) -> float:
+    raw = headers.get("Retry-After", "")
+    base = float(raw) if raw.strip().isdigit() else 1.0
+    return min(base, MAX_RETRY_WAIT_S) + random.uniform(0.0, 0.5)
+
+
 class DarkCrawlClient:
-    """Read-only calls to DarkCrawl. One `httpx.Client`, a timeout on every call."""
+    """Read-only calls to DarkCrawl. Every call has a timeout bounded by the run's deadline,
+    one retry with backoff on 429/503, and a byte cap enforced while the body streams in."""
 
     def __init__(
         self,
@@ -175,12 +187,18 @@ class DarkCrawlClient:
         *,
         timeout: float = HTTP_TIMEOUT_S,
         transport: httpx.BaseTransport | None = None,
+        deadline: float | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self.deadline = deadline
+        self.sleep = sleep
+        self.monotonic = monotonic
         self._http = httpx.Client(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
-            timeout=timeout,
             transport=transport,
             follow_redirects=False,
         )
@@ -194,22 +212,41 @@ class DarkCrawlClient:
     def close(self) -> None:
         self._http.close()
 
-    def capture_ref(self, capture_id: str) -> str:
-        return f"{self.base_url}/darkcrawl/v1/captures/{capture_id}"
+    def _time_left(self) -> float:
+        if self.deadline is None:
+            return self.timeout
+        left = min(self.timeout, self.deadline - self.monotonic())
+        if left <= 0:
+            raise DarkCrawlError("the run's time limit was reached", code="TIME_LIMIT")
+        return left
 
-    def _call(self, method: str, path: str, **kwargs: Any) -> Any:
+    def _send(self, method: str, path: str, **kwargs: Any) -> tuple[int, httpx.Headers, bytes]:
         try:
-            response = self._http.request(method, path, **kwargs)
+            with self._http.stream(method, path, timeout=self._time_left(), **kwargs) as response:
+                chunks, size = [], 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > MAX_BODY_BYTES:
+                        raise DarkCrawlError("DarkCrawl's answer was too large", code="TOO_LARGE")
+                    chunks.append(chunk)
+                return response.status_code, response.headers, b"".join(chunks)
         except httpx.TimeoutException as exc:
             raise DarkCrawlError("DarkCrawl did not answer in time", code="TIMEOUT") from exc
         except httpx.HTTPError as exc:
             raise DarkCrawlError("DarkCrawl could not be reached", code="UNREACHABLE") from exc
-        if response.status_code != 200:
-            raise _error_from(response)
-        if len(response.content) > MAX_BODY_BYTES:
-            raise DarkCrawlError("DarkCrawl's answer was too large", code="TOO_LARGE")
+
+    def _call(self, method: str, path: str, **kwargs: Any) -> Any:
+        status, headers, body = self._send(method, path, **kwargs)
+        if status in RETRY_STATUSES:
+            wait = _retry_after(headers)
+            fits = self.deadline is None or self.monotonic() + wait + 1.0 < self.deadline
+            if fits:
+                self.sleep(wait)
+                status, headers, body = self._send(method, path, **kwargs)
+        if status != 200:
+            raise _error_from(status, body)
         try:
-            return response.json()
+            return json.loads(body)
         except ValueError as exc:
             raise DarkCrawlError("DarkCrawl's answer was not JSON", code="BAD_RESPONSE") from exc
 
@@ -256,7 +293,14 @@ class DarkCrawlClient:
     def start_agent(self, prompt: str) -> AgentStart:
         return self._parse(AgentStart, self._call("POST", "/v2/agent", json={"prompt": prompt}))
 
-    def agent_status(self, job_id: str) -> AgentStatus:
+    def _job(self, job_id: str) -> str:
         if not _JOB_ID_RE.match(job_id):
             raise DarkCrawlError("DarkCrawl returned an unusable agent job id", code="BAD_RESPONSE")
-        return self._parse(AgentStatus, self._call("GET", f"/v2/agent/{job_id}"))
+        return f"/v2/agent/{job_id}"
+
+    def agent_status(self, job_id: str) -> AgentStatus:
+        return self._parse(AgentStatus, self._call("GET", self._job(job_id)))
+
+    def cancel_agent(self, job_id: str) -> None:
+        """Stop a Kipp job this run gave up on, so it spends nothing more."""
+        self._call("DELETE", self._job(job_id))

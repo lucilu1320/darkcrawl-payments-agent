@@ -15,7 +15,7 @@ from typing import Any
 from anthropic.types.beta import BetaMessage
 
 from merchant_risk.config import Settings, Target
-from merchant_risk.llm import ModelClient, ModelError
+from merchant_risk.llm import MODEL_TIMEOUT_S, ModelClient, ModelError
 from merchant_risk.tools import TOOL_DEFS, ToolExecutor
 
 _SYSTEM = """You are the research step of a merchant risk tool used by a payment gateway's risk \
@@ -69,14 +69,20 @@ def _describe(name: str, raw: dict[str, Any]) -> str:
 
 
 def _tool_results(
-    response: BetaMessage, executor: ToolExecutor, run: AgentRun, cap: int
+    response: BetaMessage,
+    executor: ToolExecutor,
+    run: AgentRun,
+    cap: int,
+    monotonic: Callable[[], float],
 ) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for block in response.content:
         if block.type != "tool_use":
             continue
         raw = block.input if isinstance(block.input, dict) else {}
-        if run.tool_calls >= cap:
+        if monotonic() >= executor.deadline:
+            text, is_error = "Time limit reached; this call was not run.", True
+        elif run.tool_calls >= cap:
             text, is_error = "Tool-call limit reached; no more calls in this run.", True
         else:
             run.tool_calls += 1
@@ -103,7 +109,8 @@ def run_agent(
     messages: list[dict[str, Any]] = [{"role": "user", "content": opening_message(target)}]
     max_turns = settings.max_tool_calls + 4
     while True:
-        if monotonic() >= executor.deadline:
+        remaining = executor.deadline - monotonic()
+        if remaining <= 0:
             run.stop = "time_limit"
             break
         if run.turns >= max_turns:
@@ -116,8 +123,10 @@ def run_agent(
                 system=system_prompt(settings),
                 tools=TOOL_DEFS,
                 messages=messages,
+                thinking={"type": "adaptive"},
                 output_config={"effort": settings.effort},
                 cache_control={"type": "ephemeral"},
+                request_timeout=min(MODEL_TIMEOUT_S, remaining),
             )
         except ModelError as exc:
             run.stop = "model_error"
@@ -134,11 +143,16 @@ def run_agent(
         messages.append(
             {
                 "role": "user",
-                "content": _tool_results(response, executor, run, settings.max_tool_calls),
+                "content": _tool_results(
+                    response, executor, run, settings.max_tool_calls, monotonic
+                ),
             }
         )
         if run.tool_calls >= settings.max_tool_calls:
             run.stop = "tool_limit"
+            break
+        if monotonic() >= executor.deadline:
+            run.stop = "time_limit"
             break
     if run.stop == "refusal":
         run.notes.append("The model declined to continue the research; findings so far are kept.")

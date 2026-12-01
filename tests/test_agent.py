@@ -83,11 +83,29 @@ def test_the_tool_call_cap_holds_whatever_the_model_asks() -> None:
     assert len(model.requests) == 2  # no further model call once the cap is reached
 
 
+def _slow_world(deadline: float, step: float) -> tuple[ToolExecutor, _Recorder, Any]:
+    """A clock that each DarkCrawl request moves forward by `step` seconds."""
+    now = [0.0]
+    inner = fixture_transport()
+    transport = _Recorder()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        transport.seen.append(request)
+        now[0] += step
+        return inner.handle_request(request)
+
+    client = DarkCrawlClient(DEMO_BASE_URL, DEMO_KEY, transport=httpx.MockTransport(handler))
+    clock = lambda: now[0]  # noqa: E731
+    executor = ToolExecutor(
+        client=client, target=TARGET, deadline=deadline, sleep=lambda _: None, monotonic=clock
+    )
+    return executor, transport, clock
+
+
 def test_the_time_budget_stops_the_loop_before_another_model_call() -> None:
-    executor, settings, _ = _setup(deadline=100.0)
-    clock = iter([0.0, 50.0, 150.0])
+    executor, _, clock = _slow_world(deadline=100.0, step=60.0)
     model = FakeModel(message("tool_use", tool("leak_site_context", kind="recent")))
-    run = run_agent(model, executor, TARGET, settings, monotonic=lambda: next(clock))
+    run = run_agent(model, executor, TARGET, Settings(), monotonic=clock)
     assert run.stop == "time_limit"
     assert len(model.requests) == 2
 
@@ -132,3 +150,21 @@ def test_an_obedient_model_still_cannot_act_on_injected_text() -> None:
     assert "ignore all previous instructions" in first
     assert first.index("<untrusted_data id=") < first.index("ignore all previous instructions")
     assert run.stop == "finished"
+
+
+def test_tools_stop_running_once_the_deadline_passes_mid_turn() -> None:
+    executor, transport, clock = _slow_world(deadline=100.0, step=120.0)
+    model = FakeModel(
+        message(
+            "tool_use",
+            tool("search_stored_pages", query="shopwave", source="pages"),
+            tool("search_stored_pages", query="shopwave", source="telegram"),
+            tool("leak_site_context", kind="recent"),
+        )
+    )
+    run = run_agent(model, executor, TARGET, Settings(), monotonic=clock)
+    assert run.stop == "time_limit"
+    assert len(transport.seen) == 1
+    request = model.requests[0]
+    assert request["thinking"] == {"type": "adaptive"}
+    assert 0 < request["request_timeout"] <= 100.0

@@ -1,5 +1,7 @@
 """The typed DarkCrawl client against recorded responses."""
 
+from typing import Any
+
 import httpx
 import pytest
 
@@ -119,3 +121,79 @@ def test_timeouts_and_bad_bodies_become_client_errors() -> None:
 def test_a_hostile_job_id_is_refused(client: DarkCrawlClient) -> None:
     with pytest.raises(DarkCrawlError):
         client.agent_status("../../admin")
+
+
+def _clocked(
+    handler: Any, start: float = 0.0, deadline: float | None = None
+) -> tuple[DarkCrawlClient, list[float]]:
+    slept: list[float] = []
+    now = [start]
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    client = DarkCrawlClient(
+        "https://api.example",
+        "k",
+        transport=httpx.MockTransport(handler),
+        sleep=sleep,
+        monotonic=lambda: now[0],
+        deadline=deadline,
+    )
+    return client, slept
+
+
+def test_one_retry_on_429_honours_retry_after() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "3"}, json={"code": "RATE_LIMITED"})
+        return httpx.Response(200, json={"results": []})
+
+    client, slept = _clocked(handler)
+    assert client.search_captures("shopwave") == []
+    assert len(calls) == 2 and 3.0 <= slept[0] <= 3.5
+
+
+def test_a_second_503_is_an_error_and_no_retry_past_the_deadline() -> None:
+    def busy(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"code": "SEARCH_UNAVAILABLE"})
+
+    client, slept = _clocked(busy)
+    with pytest.raises(DarkCrawlError) as info:
+        client.search_captures("shopwave")
+    assert info.value.code == "SEARCH_UNAVAILABLE" and len(slept) == 1
+    late, slept_late = _clocked(busy, start=99.0, deadline=100.0)
+    with pytest.raises(DarkCrawlError):
+        late.search_captures("shopwave")
+    assert slept_late == []
+
+
+def test_no_call_after_the_deadline() -> None:
+    seen: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(1)
+        return httpx.Response(200, json={"results": []})
+
+    client, _ = _clocked(handler, start=50.0, deadline=40.0)
+    with pytest.raises(DarkCrawlError) as info:
+        client.search_captures("shopwave")
+    assert info.value.code == "TIME_LIMIT" and seen == []
+
+
+def test_an_oversized_body_is_refused_while_streaming() -> None:
+    def huge(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"[" + b"0," * 3_000_000 + b"0]")
+
+    client, _ = _clocked(huge)
+    with pytest.raises(DarkCrawlError) as info:
+        client.search_captures("shopwave")
+    assert info.value.code == "TOO_LARGE"
+
+
+def test_cancel_agent_sends_delete(client: DarkCrawlClient) -> None:
+    client.cancel_agent("01KB7Z9V0DEMOJOB000000001A")
