@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from merchant_risk.cli import app
 from merchant_risk.privacy import find_violations
-from merchant_risk.report import PrivacyGateError, privacy_gate
+from merchant_risk.report import PrivacyGateError, privacy_gate, visible_text
 
 runner = CliRunner()
 
@@ -18,7 +18,7 @@ def test_demo_writes_both_reports(tmp_path: Path) -> None:
     md = (tmp_path / "report.md").read_text()
     html = (tmp_path / "report.html").read_text()
     assert "Risk level: HIGH" in md and "high risk" in html
-    assert find_violations(md) == [] and find_violations(html) == []
+    assert find_violations(md) == [] and find_violations(visible_text(html)) == []
     assert "HIGH RISK" in result.output
 
 

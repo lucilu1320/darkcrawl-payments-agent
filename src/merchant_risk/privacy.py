@@ -32,8 +32,29 @@ SECRET_RES = (
     re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"),
 )
 _VALUE = r"(?=\S*[\d!#$%^&*@])\S{4,}"  # a word that looks like a secret: has a digit or symbol
+# Words that commonly follow "password" in ordinary talk, so they are not taken as one.
+_TALK = (
+    "reuse|reused|reset|resets|leak|leaks|leaked|manager|managers|policy|policies|change|"
+    "changed|changes|list|lists|field|fields|protected|hash|hashes|hashed|dump|dumps|dumped|"
+    "file|files|rotation|length|strength|requirement|requirements|rules|was|were|are|for|from|"
+    "with|and|that|this|have|has|had|been|into|less|based|only|login|logins|attempt|attempts|"
+    "recovery|expired|expiry|update|updated|updates|security|hint|hints|spray|spraying|cracking|"
+    "cracked|breach|breaches|database|stealer|combo|combos|again|once|every|each|after|before|"
+    "when|where|which|while|will|would|should|could|must|also|then|than|they|them|their|there|"
+    "here|your|same|weak|strong|default|sharing|shared|prompt|prompts|form|forms|page|pages|"
+    "field|box|entry|holder|holders|sprayed|protection|guessing|less|wall|walls|alone|itself|"
+    "usage|used|using|stuffing|works|worked|matters|travels|leaks"
+)
+_WORD_VALUE = rf"(?:{_VALUE}|(?!(?:{_TALK})\b)[A-Za-z]{{4,}}\b)"
 WORD_CRED_RE = re.compile(
-    rf"\b(?:password|passwd|pwd|pass|passcode)\b(?:\s+is)?\s+(?!\[)({_VALUE})", re.IGNORECASE
+    rf"\b(?:password|passwd|pwd|passcode)\b(?:\s+is)?(?:\s*[-–—]\s*|\s+)(?!\[)({_WORD_VALUE})"
+    rf"|\bpass\b(?:\s*[-–—]\s*|\s+)(?!\[)({_VALUE})",
+    re.IGNORECASE,
+)
+LOGIN_PAIR_RE = re.compile(
+    r"\b(logins?|creds?|credentials?|acc(?:ount)?s?|user(?:name)?)\b\s*[:=]?\s*"
+    r"([^\s/:\[]{2,64})\s*/\s*([^\s/]{3,})",
+    re.IGNORECASE,
 )
 REVERSE_CRED_RE = re.compile(
     rf"(?<!\S)({_VALUE})\s+is\s+(?:the|my|our)\s+(?:password|pass|pwd|passcode)\b",
@@ -87,8 +108,13 @@ def _long_number(match: re.Match[str]) -> str:
 
 
 def _value_removed(match: re.Match[str]) -> str:
-    whole, start = match.group(0), match.start(1) - match.start(0)
-    return whole[:start] + "[removed]" + whole[start + len(match.group(1)) :]
+    group = 1 if match.group(1) is not None else 2
+    whole, start = match.group(0), match.start(group) - match.start(0)
+    return whole[:start] + "[removed]" + whole[start + len(match.group(group)) :]
+
+
+def _pair_removed(match: re.Match[str]) -> str:
+    return f"{match.group(1)} [credentials removed]"
 
 
 def _combo(match: re.Match[str]) -> str:
@@ -99,6 +125,7 @@ _STEPS: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...]
     (ONION_RE, "[onion address]"),
     (COMBO_RE, _combo),
     (CRED_RE, r"\1: [removed]"),
+    (LOGIN_PAIR_RE, _pair_removed),
     (WORD_CRED_RE, _value_removed),
     (REVERSE_CRED_RE, _value_removed),
     (IBAN_RE, "[IBAN removed]"),
@@ -136,7 +163,12 @@ def find_violations(text: str) -> list[str]:
         ("email", EMAIL_RE.search(text) is not None),
         ("upi_handle", UPI_RE.search(text) is not None),
         ("card_number", _cards_in(text)),
-        ("credential", any(p.search(text) for p in (CRED_LEFT_RE, WORD_CRED_RE, REVERSE_CRED_RE))),
+        (
+            "credential",
+            any(
+                p.search(text) for p in (CRED_LEFT_RE, WORD_CRED_RE, REVERSE_CRED_RE, LOGIN_PAIR_RE)
+            ),
+        ),
         ("iban", IBAN_RE.search(text) is not None),
         ("secret_token", any(p.search(text) for p in SECRET_RES)),
         ("cvv", CVV_RE.search(text) is not None),

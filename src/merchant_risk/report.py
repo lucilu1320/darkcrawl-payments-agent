@@ -2,6 +2,8 @@
 for the terminal in `report_terminal.py`. Every free-text field is masked when the report is
 built, and every rendered file passes the privacy gate before it is written."""
 
+import html
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -23,6 +25,9 @@ SAFETY_LINES = (
     "kept only when it is provably this merchant, and other companies' domains are removed.",
     "Only instructed, not enforced: the model is told not to write personal names or street "
     "addresses, which no pattern can reliably catch.",
+    "An offer the code could not confirm (no model agreement, or no offer word near it) is "
+    "low confidence and marked 'needs human review'; it can raise the risk to elevated, never "
+    "to high.",
     "Actions come only from the versioned control catalogue; the model never chooses one.",
 )
 
@@ -112,6 +117,15 @@ def build_report(
     )
 
 
+REVIEW_TEXT = "needs human review"
+
+
+def confidence_text(finding: Finding) -> str:
+    """`high`, or `low, needs human review` for an offer the code could not confirm."""
+    value = finding.confidence.value
+    return f"{value}, {REVIEW_TEXT}" if finding.review else value
+
+
 def date_text(finding: Finding) -> str:
     """`2026-11-29 (fetched)` or `2026-11-30 (posted)`: what the date is, not just a date."""
     return f"{finding.date} ({finding.date_kind})" if finding.date else "not stated"
@@ -145,7 +159,7 @@ def _findings_md(findings: tuple[Finding, ...]) -> list[str]:
     ]
     for f in findings:
         lines.append(
-            f"| {f.id} | {CATEGORY_LABELS[f.category]} | {f.confidence.value} | "
+            f"| {f.id} | {CATEGORY_LABELS[f.category]} | {confidence_text(f)} | "
             f"{date_text(f)} | {_cell(f.description)} | {_cell(f.source_ref)} |"
         )
     return [*lines, ""]
@@ -204,9 +218,15 @@ def render_markdown(report: Report) -> str:
     return "\n".join(lines)
 
 
-def privacy_gate(text: str) -> str:
-    """Refuse to release a rendered report that still holds raw personal data."""
-    found = find_violations(text)
+def visible_text(page: str) -> str:
+    """What a reader of an HTML page sees: tags removed, entities decoded."""
+    return html.unescape(re.sub(r"<[^>]+>", " ", page))
+
+
+def privacy_gate(text: str, *, check: str | None = None) -> str:
+    """Refuse to release a rendered report that still holds raw personal data. `check` is the
+    text to scan when it differs from what is written (an HTML page's visible text)."""
+    found = find_violations(text if check is None else check)
     if found:
         raise PrivacyGateError(f"report withheld: it still contains {', '.join(found)}")
     return text
@@ -217,7 +237,9 @@ def write_reports(report: Report, out_dir: Path) -> tuple[Path, Path]:
 
     out_dir.mkdir(parents=True, exist_ok=True)
     md_path, html_path = out_dir / "report.md", out_dir / "report.html"
-    md, page = privacy_gate(render_markdown(report)), privacy_gate(render_html(report))
+    md = privacy_gate(render_markdown(report))
+    page = render_html(report)
+    page = privacy_gate(page, check=visible_text(page))
     md_path.write_text(md, encoding="utf-8")
     html_path.write_text(page, encoding="utf-8")
     return md_path, html_path

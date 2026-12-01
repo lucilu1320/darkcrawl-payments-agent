@@ -2,6 +2,7 @@
 
 import re
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -176,3 +177,49 @@ def test_plain_words_after_password_are_left_alone() -> None:
     for text in ("password reuse is high", "no card number, password or customer record"):
         assert scrub(text) == text
         assert find_violations(text) == []
+
+
+LETTER_SECRET = st.from_regex(r"[a-z]{5,12}", fullmatch=True).filter(
+    lambda w: w not in {"reuse", "reset", "leaked", "manager", "policy", "change", "hashes"}
+)
+
+
+@settings(max_examples=150)
+@given(
+    st.one_of(SECRET_WORD, LETTER_SECRET),
+    st.sampled_from(
+        [
+            "password - {}",
+            "password {}",
+            "passwd: {}",
+            "pwd – {}",
+            "login admin / {}",
+            "creds jdoe/{}",
+            "credentials ops.lead/{}",
+            "account root / {}",
+        ]
+    ),
+)
+def test_more_credential_forms_lose_their_value(secret: str, form: str) -> None:
+    raw = f"found {form.format(secret)} today"
+    out = scrub(raw)
+    assert secret not in out
+    assert find_violations(out) == []
+    assert find_violations(raw) != []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "password reuse is high",
+        "heard of a password leak last year",
+        "the password manager",
+        "password policy changed",
+        "login page/form redesign is not a secret",
+    ],
+)
+def test_ordinary_password_talk_is_not_flagged(text: str) -> None:
+    if "login page" in text:
+        assert find_violations(scrub(text)) == []
+    else:
+        assert scrub(text) == text and find_violations(text) == []

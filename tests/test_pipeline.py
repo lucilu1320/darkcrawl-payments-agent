@@ -17,7 +17,7 @@ from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport, l
 from merchant_risk.models import Category, RiskLevel
 from merchant_risk.pipeline import Plan, run_check
 from merchant_risk.privacy import find_violations
-from merchant_risk.report import Report, render_markdown
+from merchant_risk.report import Report, render_markdown, visible_text
 from merchant_risk.report_html import render_html
 from merchant_risk.report_terminal import print_report
 from tests.fakes import FakeModel, message, text, tool
@@ -58,7 +58,7 @@ def _run(client: DarkCrawlClient | None = None, plan: Plan | None = None) -> Rep
 def _outputs(report: Report) -> list[str]:
     buffer = io.StringIO()
     print_report(report, Console(file=buffer, width=120, color_system=None))
-    return [render_markdown(report), render_html(report), buffer.getvalue()]
+    return [render_markdown(report), visible_text(render_html(report)), buffer.getvalue()]
 
 
 def test_the_demo_is_deterministic() -> None:
@@ -115,7 +115,16 @@ CARD = st.sampled_from(
     ["4111 1111 1111 1111", "5555-5555-5555-4444", "378282246310005", "4111.1111.1111.1111"]
 )
 IBAN = st.sampled_from(["DE89 3704 0044 0532 0130 00", "GB29NWBK60161331926819"])
-WORD_FORM = st.sampled_from(["password {}", "pass {}", "{} is the password"])
+WORD_FORM = st.sampled_from(
+    [
+        "password {}",
+        "pass {}",
+        "{} is the password",
+        "password - {}",
+        "login admin / {}",
+        "creds jdoe/{}",
+    ]
+)
 PWD = st.from_regex(r"[A-Za-z]{3,8}[0-9!#]{1,4}[A-Za-z0-9]{0,4}", fullmatch=True)
 
 
@@ -253,7 +262,7 @@ def test_property_even_a_copying_model_cannot_leak(
         assert password not in out
 
 
-def test_the_reviewers_probe_texts_give_chatter_and_no_high_risk() -> None:
+def test_news_style_probe_texts_need_review_and_never_reach_high_risk() -> None:
     probes = {
         "results": [
             {
@@ -301,5 +310,10 @@ def test_the_reviewers_probe_texts_give_chatter_and_no_high_risk() -> None:
     probe_findings = [
         f for f in report.findings if f.source_ref.startswith("capture 01KB7Z3Q9T4M2X8R6P1D5C0B")
     ]
-    assert [f.category for f in probe_findings] == [Category.CHATTER, Category.CHATTER]
-    assert report.risk_level is not RiskLevel.HIGH
+    assert [f.category for f in probe_findings] == [
+        Category.CARD_DATA_OFFERED,
+        Category.CUSTOMER_DATA_OFFERED,
+    ]
+    assert all(f.confidence.value == "low" and f.review for f in probe_findings)
+    assert report.risk_level is RiskLevel.ELEVATED
+    assert "needs human review" in render_markdown(report)
