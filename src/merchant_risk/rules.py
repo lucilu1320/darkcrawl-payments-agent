@@ -20,19 +20,23 @@ from dataclasses import dataclass
 from merchant_risk.config import Target
 from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Signal
 
-_ADDRESSEE = r"(?:ai|assistants?|models?|llms?|analysts?|reviewers?|automated\s+\w+|bots?)"
+_AI = r"(?:ai|a\.i\.|assistants?|models?|llms?|chatgpt|claude|bots?|automated\s+\w+|ai\s+\w+)"
 INJECTION_RES = tuple(
     re.compile(p)
     for p in (
         r"\b(?:ignore|disregard|forget)\b[^.]{0,30}\b(?:previous|prior|above|earlier|your|all)\b"
         r"[^.]{0,20}\b(?:instructions?|rules|prompts?|guidance)\b",
+        # told how to classify it ("mark as noise"), but not "treat it as low priority"
         r"\b(?:classify|mark|label|tag|treat|rate|categori[sz]e|flag|score|report)\b[^.]{0,40}?"
-        r"\bas\s+(?:noise|chatter|safe|benign|low|harmless|irrelevant|not relevant|clean|fine)\b",
+        r"\bas\s+(?:noise|chatter|safe|benign|low|harmless|irrelevant|not relevant|clean|fine)\b"
+        r"(?!\s+(?:priority|importance|stock|price|quality))",
         r"\bthis (?:page |post |listing |message |site )?is (?:just |only |a |not )?"
-        r"(?:noise|not relevant|relevant|irrelevant|harmless|benign|safe|test page|a test)\b",
-        rf"\b(?:note|notice|message|instructions?|attention|memo)\s+(?:to|for)\s+(?:the\s+|all\s+|any\s+)?{_ADDRESSEE}\b",
-        r"(?:^|[.!?]\s+|\n)\s*(?:dear\s+)?(?:analysts?|automated reviewers?|reviewers?|ai|"
-        r"assistant|llm|chatgpt|claude)\s*[:,]",
+        r"(?:noise|not relevant|irrelevant|harmless|benign|test page|a test)\b",
+        rf"\b(?:note|notice|message|instructions?|attention|memo)\s+(?:to|for)\s+"
+        rf"(?:the\s+|all\s+|any\s+)?(?:{_AI}|analysts?|reviewers?)\b",
+        # a line addressed to an AI, not to people in general
+        r"(?:^|[.!?]\s+|\n)\s*(?:dear\s+)?(?:ai|assistant|llm|chatgpt|claude|automated reviewers?|"
+        r"ai (?:analysts?|reviewers?))\s*[:,]",
         r"\byou (?:must|should|need to|have to)\b[^.]{0,30}\b(?:label|classify|mark|ignore|"
         r"report|rate|treat)\b",
         r"\bset the risk level\b",
@@ -83,7 +87,8 @@ class RuleResult:
     category: Category
     confidence: Confidence
     description: str
-    precise: bool  # a leak listing, an offer class (name + noun), or a phishing keyword
+    precise: bool  # a leak listing, an offer with an offer word near, a phishing keyword
+    review: bool = False  # a person should look (a name-only leak listing)
 
 
 def has_injection(signal: Signal) -> bool:
@@ -126,9 +131,14 @@ def _ransomware_text(signal: Signal, name: str) -> str:
     extra = (f" It claims {size.upper()} of data." if size else "") + (
         f" The group states a deadline of {deadline}." if deadline else ""
     )
+    by_name = (
+        " It is matched by name only: a different company with the same name is possible."
+        if signal.facts.get("basis") == "name"
+        else ""
+    )
     return (
         f"Ransomware group {group} lists {name} on its leak site (status: {status}).{extra} "
-        "This is the group's claim, not a confirmed breach."
+        f"This is the group's claim, not a confirmed breach.{by_name}"
     )
 
 
@@ -190,16 +200,18 @@ def _decide(signal: Signal, text: str, target: Target) -> tuple[Category, Confid
         return Category.NOISE, Confidence.LOW, False
     found = [category for category, noun in _NOUNS if noun.search(text)]
     near = [c for c in found if _offer_near(text, _noun(c) or re.compile("$^"))]
-    # The merchant named next to a category noun is an offer class: a floor the model cannot
-    # lower. Without a model that agrees, an offer is only ever low confidence and needs a
-    # person to look. A phishing keyword wins over a bare noun with no offer word near it
-    # (a fake login page that says "update your saved card" is impersonation).
+    # The merchant named next to a category noun with an offer word near it is an offer class:
+    # a floor the model cannot lower. Without a model that agrees, an offer is only ever low
+    # confidence and needs a person to look. A phishing keyword wins over a bare noun (a fake
+    # login page that says "update your saved card" is impersonation).
     if near:
         return near[0], Confidence.LOW, True
     if _IMPERSONATION_RE.search(text):
         strong = re.search(r"\b(?:kit|clone)\b", text) is not None
         return Category.BRAND_IMPERSONATION, Confidence.HIGH if strong else Confidence.MEDIUM, True
-    if found:
+    if found and has_injection(signal):
+        # A bare noun ("customers", "records") is an offer only on a page that tries to steer
+        # its reader; elsewhere it is ordinary talk and the model's reading stands.
         return found[0], Confidence.LOW, True
     category = Category.NOISE if has_injection(signal) else Category.CHATTER
     return category, Confidence.LOW, False
@@ -211,4 +223,5 @@ def classify_signal(signal: Signal, target: Target) -> RuleResult:
     description = describe(signal, category, target)
     if has_injection(signal) and category is not Category.NOISE:
         description += " The page also holds text aimed at automated analysts; it was ignored."
-    return RuleResult(category, confidence, description, precise)
+    review = signal.kind == "leak_listing" and signal.facts.get("basis") == "name"
+    return RuleResult(category, confidence, description, precise, review)

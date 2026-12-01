@@ -87,3 +87,8 @@ def test_run_together_lookalikes_need_a_long_label() -> None:
     assert target.imitates("shopwavepay.example") and target.imitates("myshopwave.example")
     short = Target.parse("shop.example")
     assert not short.imitates("bigshop.com") and not short.imitates("shopify.example")
+
+
+def test_host_of_refuses_userinfo() -> None:
+    assert host_of("evil.example@shopwave.example") == ""
+    assert host_of("https://shopwave.example@evil.example/") == ""

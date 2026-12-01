@@ -3,9 +3,10 @@
 | Level    | When                                                                          |
 |----------|-------------------------------------------------------------------------------|
 | high     | card data, logins or customer data offered with high or medium confidence     |
-|          | (the model agreed and an offer word is near), or a ransomware listing that is |
-|          | provably the merchant (every listing kept is)                                 |
-| elevated | a low-confidence offer (needs human review), or brand impersonation           |
+|          | (the model agreed and an offer word is near, or an injected page carries a    |
+|          | real offer), or a ransomware listing tied by website or domain                |
+| elevated | a low-confidence offer or a name-only listing (both need human review), or    |
+|          | brand impersonation                                                           |
 | low      | only chatter                                                                  |
 | none     | nothing found, or only noise                                                  |
 """
@@ -24,7 +25,7 @@ OFFERS = {
 def risk_level(findings: Sequence[Finding]) -> RiskLevel:
     strong = {Confidence.HIGH, Confidence.MEDIUM}
     if any(f.category in OFFERS and f.confidence in strong for f in findings) or any(
-        f.category is Category.RANSOMWARE_LISTING for f in findings
+        f.category is Category.RANSOMWARE_LISTING and not f.review for f in findings
     ):
         return RiskLevel.HIGH
     elevated = OFFERS | {Category.RANSOMWARE_LISTING, Category.BRAND_IMPERSONATION}

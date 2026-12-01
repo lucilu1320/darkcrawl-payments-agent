@@ -86,7 +86,7 @@ def _priority(action: Action) -> tuple[int, int, int, int, str]:
     """Urgency, then impact, then effort; among equals, the action backed by more findings."""
     c = action.control
     return (
-        URGENCY_RANK[c.urgency],
+        URGENCY_RANK[action.urgency or c.urgency],
         IMPACT_RANK[c.impact],
         EFFORT_RANK[c.effort],
         -len(action.finding_ids),
@@ -95,16 +95,24 @@ def _priority(action: Action) -> tuple[int, int, int, int, str]:
 
 
 def plan_actions(findings: Iterable[Finding], catalogue: Catalogue) -> list[Action]:
-    """One action per control the findings call for, citing every finding behind it."""
+    """One action per control the findings call for, citing every finding behind it. An action
+    backed only by findings that need human review is marked "verify first", and its urgency
+    is capped at this week."""
     cited: dict[str, list[Finding]] = {}
     for finding in sorted(findings, key=lambda f: int(f.id[1:])):
         for control_id in catalogue.by_class[finding.category]:
             cited[control_id] = [*cited.get(control_id, []), finding]
-    actions = [
-        Action(
-            control=catalogue.controls[control_id],
-            finding_ids=tuple(f.id for f in behind),
+    actions = []
+    for control_id, behind in cited.items():
+        control = catalogue.controls[control_id]
+        verify = all(f.review for f in behind)
+        urgency = "this_week" if verify and control.urgency == "now" else control.urgency
+        actions.append(
+            Action(
+                control=control,
+                finding_ids=tuple(f.id for f in behind),
+                urgency=urgency,
+                verify_first=verify,
+            )
         )
-        for control_id, behind in cited.items()
-    ]
     return sorted(actions, key=_priority)

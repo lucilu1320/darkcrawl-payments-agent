@@ -18,6 +18,7 @@ MAX_RESULTS_PER_CALL = 8
 MAX_SIGNALS = 40
 KIPP_POLL_SECONDS = 120.0
 KIPP_POLL_INTERVAL_S = 5.0
+ANALYSIS_SECONDS = 240.0  # time for classification and the summary after research
 MAX_BRANDS = 5
 
 _HOST_RE = re.compile(r"^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -94,6 +95,8 @@ MIN_BRAND = 3
 def host_of(value: str) -> str:
     """`https://www.Shopwave.example:443/x` -> `shopwave.example`; empty when not a host name."""
     raw = value.strip().lower()
+    if "@" in raw:
+        return ""  # user info (`evil.example@shopwave.example`) is never a host we trust
     host = urlsplit(raw if "://" in raw else f"//{raw}").hostname or ""
     host = host.removeprefix("www.")
     return host if _HOST_RE.match(host) else ""

@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Sequence
 
 from merchant_risk.classify import strip_foreign
-from merchant_risk.config import Settings, Target
+from merchant_risk.config import ANALYSIS_SECONDS, Settings, Target
 from merchant_risk.llm import ModelClient, ModelError, text_of
 from merchant_risk.models import CATEGORY_LABELS, Action, Category, Finding, RiskLevel
 from merchant_risk.privacy import find_violations
@@ -42,7 +42,12 @@ def _facts(
             if f.category is not Category.NOISE
         ],
         "top_actions": [
-            {"title": a.control.title, "urgency": a.control.urgency} for a in actions[:5]
+            {
+                "title": a.control.title,
+                "urgency": a.urgency or a.control.urgency,
+                "verify_first": a.verify_first,
+            }
+            for a in actions[:5]
         ],
     }
     return json.dumps(payload, indent=1)
@@ -59,7 +64,7 @@ def template_summary(
             "it means the leak sites, pages and channels DarkCrawl tracks did not show it."
         )
     parts = [f"{n} {CATEGORY_LABELS[c].lower()}" for c, n in counted.most_common()]
-    now = [a.control.title for a in actions if a.control.urgency == "now"][:3]
+    now = [a.control.title for a in actions if (a.urgency or a.control.urgency) == "now"][:3]
     now = [t[:1].lower() + t[1:] for t in now]
     claim = (
         " The ransomware listing is the group's claim, not a confirmed breach."
@@ -87,6 +92,7 @@ def write_summary(
     *,
     model: ModelClient | None = None,
     settings: Settings | None = None,
+    request_timeout: float = ANALYSIS_SECONDS,
 ) -> tuple[str, str]:
     """The summary and how it was written (`model` or `template`)."""
     fallback = template_summary(target, level, findings, actions)
@@ -95,6 +101,7 @@ def write_summary(
     try:
         response = model.create(
             max_tokens=4000,
+            request_timeout=request_timeout,
             system=SUMMARY_SYSTEM,
             thinking={"type": "adaptive"},
             messages=[{"role": "user", "content": _facts(target, level, findings, actions)}],

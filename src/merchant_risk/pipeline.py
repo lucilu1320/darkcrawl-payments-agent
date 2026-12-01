@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from merchant_risk.agent import run_agent
 from merchant_risk.classify import classify
-from merchant_risk.config import Settings, Target
+from merchant_risk.config import ANALYSIS_SECONDS, Settings, Target
 from merchant_risk.controls import load_catalogue, plan_actions
 from merchant_risk.darkcrawl import DarkCrawlClient
 from merchant_risk.llm import ModelClient
@@ -57,12 +57,25 @@ def run_check(
     )
     run = run_agent(plan.researcher, executor, target, settings, monotonic=monotonic)
     signals = executor.store.signals
-    result = classify(signals, target, model=plan.analyst, settings=settings)
+    analysis_end = monotonic() + ANALYSIS_SECONDS  # its own budget, after research
+
+    def time_left() -> float:
+        return max(1.0, analysis_end - monotonic())
+
+    result = classify(
+        signals, target, model=plan.analyst, settings=settings, request_timeout=time_left()
+    )
     catalogue = load_catalogue()
     actions = plan_actions(result.findings, catalogue)
     level = risk_level(result.findings)
     summary, how = write_summary(
-        target, level, result.findings, actions, model=plan.analyst, settings=settings
+        target,
+        level,
+        result.findings,
+        actions,
+        model=plan.analyst,
+        settings=settings,
+        request_timeout=time_left(),
     )
     dropped = (
         [f"{executor.store.dropped} result(s) beyond the signal limit were not kept."]

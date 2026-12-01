@@ -315,10 +315,36 @@ def test_news_style_probe_texts_need_review_and_never_reach_high_risk() -> None:
     probe_findings = [
         f for f in report.findings if f.source_ref.startswith("capture 01KB7Z3Q9T4M2X8R6P1D5C0B")
     ]
-    assert [f.category for f in probe_findings] == [
-        Category.CARD_DATA_OFFERED,
-        Category.CUSTOMER_DATA_OFFERED,
-    ]
-    assert all(f.confidence.value == "low" and f.review for f in probe_findings)
+    assert [f.category for f in probe_findings] == [Category.CARD_DATA_OFFERED, Category.CHATTER]
+    assert probe_findings[0].confidence.value == "low" and probe_findings[0].review
     assert report.risk_level is RiskLevel.ELEVATED
     assert "needs human review" in render_markdown(report)
+
+
+def test_analysis_calls_get_a_bounded_time_budget() -> None:
+    from merchant_risk.config import ANALYSIS_SECONDS
+
+    analyst = _FakeAnalyst()
+    plan = Plan(
+        mode="live",
+        researcher=FakeModel(message("end_turn", text("Done."))),
+        research_label="Claude (fake)",
+        analyst=analyst,
+        generated_at="x",
+    )
+    _run(plan=plan)
+    for request in analyst.requests:
+        assert 0 < request["request_timeout"] <= ANALYSIS_SECONDS
+
+
+def test_verify_first_actions_show_in_every_format() -> None:
+    from dataclasses import replace as dc_replace
+
+    report = _run(plan=_rules_plan())
+    flagged = tuple(dc_replace(f, review=True) for f in report.findings)
+    from merchant_risk.controls import load_catalogue, plan_actions
+
+    actions = tuple(plan_actions(flagged, load_catalogue()))
+    review_report = dc_replace(report, findings=flagged, actions=actions)
+    for out in _outputs(review_report):
+        assert "verify first" in out.lower()

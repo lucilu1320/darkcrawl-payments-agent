@@ -194,3 +194,22 @@ def test_a_timeout_is_marked_as_one() -> None:
             max_tokens=10, messages=[{"role": "user", "content": "hi"}], request_timeout=1.0
         )
     assert info.value.timed_out
+
+
+def test_each_attempt_gets_its_own_timeout_within_the_overall_budget() -> None:
+    now = [0.0]
+    timeouts: list[float] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        timeouts.append(request.extensions["timeout"]["read"])
+        if len(timeouts) == 1:
+            now[0] += 120.0  # the first attempt used its whole per-attempt timeout
+            raise httpx2.ReadTimeout("slow", request=request)
+        return httpx2.Response(200, json=_reply(2))
+
+    model = ClaudeModel(
+        "claude-sonnet-5-5", client=_client(handler), sleep=lambda _: None, monotonic=lambda: now[0]
+    )
+    model.create(max_tokens=10, messages=[{"role": "user", "content": "hi"}], request_timeout=300.0)
+    assert timeouts[0] == pytest.approx(120.0) and len(timeouts) == 2
+    assert timeouts[1] == pytest.approx(120.0)

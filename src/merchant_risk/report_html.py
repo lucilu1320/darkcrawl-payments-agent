@@ -9,7 +9,7 @@ from html import escape
 from merchant_risk.branding import APP_TITLE, DATA_CREDIT
 from merchant_risk.leakview import LEAK_GUIDANCE
 from merchant_risk.models import CATEGORY_LABELS, Finding
-from merchant_risk.report import SAFETY_LINES, URGENCY_LABELS, Report, confidence_text, date_text
+from merchant_risk.report import SAFETY_LINES, Report, confidence_text, date_text, when_text
 
 _CSS = """
 :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--muted:#5f5f5a;--line:#e3e2dc;--code:#f0efe9;
@@ -59,7 +59,8 @@ def _actions(report: Report) -> str:
     for i, a in enumerate(report.actions, start=1):
         c = a.control
         rows.append(
-            f"<tr><td>{i}</td><td class='when w-{_e(c.urgency)}'>{URGENCY_LABELS[c.urgency]}</td>"
+            f"<tr><td>{i}</td><td class='when w-{_e(a.urgency or c.urgency)}'>"
+            f"{_e(when_text(a))}</td>"
             f"<td><strong>{_e(c.title)}</strong> <code>{_e(c.id)}</code>"
             f"<div class='why'>{_e(c.why)}</div></td><td>{_e(c.effort)}</td>"
             f"<td>{_e(c.impact)}</td><td>{_e(', '.join(a.finding_ids))}</td></tr>"

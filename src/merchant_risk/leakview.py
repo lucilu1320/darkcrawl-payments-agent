@@ -55,34 +55,39 @@ def _core_name(text: str) -> str:
     return " ".join(words)
 
 
-def listing_names_merchant(listing: LeakListing, target: Target, query: str = "") -> bool:
-    """True only when the listing is provably the merchant:
-    - a website fact whose host is the merchant's domain or a subdomain of it (compared by
-      registrable host, so `https://www.shopwave.example/` counts), or
-    - DarkCrawl matched it `by domain` with high confidence for a query that was the merchant's
-      own domain, or
-    - its published name is the domain, or exactly the merchant's name (legal forms aside).
-    A website fact for another domain proves it is someone else. A name that merely contains the
-    brand, such as "<brand> Logistics", is not the merchant."""
+def listing_basis(listing: LeakListing, target: Target, query: str = "") -> str | None:
+    """How the listing is tied to the merchant, or None when it is not:
+    - `website`: a website fact whose host is the merchant's domain or a subdomain of it
+      (compared by registrable host);
+    - `domain`: DarkCrawl matched it by domain, with high confidence, for a query that is
+      exactly the merchant's domain or registrable domain;
+    - `name`: its published name is exactly the merchant's name (legal forms aside). DarkCrawl
+      warns a different company with the same name is possible, so this needs review.
+    A website fact for another domain proves it is someone else, and a name that merely
+    contains the brand (such as "<brand> Logistics") is not the merchant."""
     if listing.anonymous:
-        return False
+        return None
     match = listing.match
     if match is not None and match.confidence not in STRONG_MATCHES:
-        return False
+        return None
     hosts = {host_of(f.value or "") for f in listing.facts.get("website", [])} - {""}
     if any(target.owns(h) for h in hosts):
-        return True
+        return "website"
     if hosts:
-        return False
+        return None
     by_domain = match is not None and match.how == "domain" and match.confidence == "high"
     if by_domain and query in {target.domain, target.registrable}:
-        return True  # exact strings only: never a host parsed out of the model's text
+        return "domain"  # exact strings only: never a host parsed out of the model's text
     victim_host = host_of(listing.victim)
     if victim_host and target.owns(victim_host):
-        return True
+        return "domain"
     label = target.label if len(target.label) >= MIN_LABEL else ""
     names = {_core_name(n) for n in (label, *target.brands)} - {""}
-    return _core_name(listing.victim) in names
+    return "name" if _core_name(listing.victim) in names else None
+
+
+def listing_names_merchant(listing: LeakListing, target: Target, query: str = "") -> bool:
+    return listing_basis(listing, target, query) is not None
 
 
 def leak_query(raw: str, target: Target) -> str | None:

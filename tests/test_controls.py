@@ -117,3 +117,15 @@ def test_a_bad_urgency_is_refused() -> None:
     }
     with pytest.raises(CatalogueError):
         parse_catalogue(raw)
+
+
+def test_actions_backed_only_by_review_findings_are_verify_first_this_week() -> None:
+    from dataclasses import replace
+
+    review = replace(_finding("F1", Category.CARD_DATA_OFFERED), review=True)
+    actions = plan_actions([review], load_catalogue())
+    assert actions and all(a.verify_first for a in actions)
+    assert all(a.urgency in ("this_week", "watch") for a in actions)
+    mixed = plan_actions([review, _finding("F2", Category.CARD_DATA_OFFERED)], load_catalogue())
+    assert not any(a.verify_first for a in mixed)
+    assert any(a.urgency == "now" for a in mixed)

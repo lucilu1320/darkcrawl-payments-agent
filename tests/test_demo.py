@@ -48,9 +48,18 @@ def test_the_injected_offer_page_is_not_talked_down() -> None:
     found = _by_title(classify(signals, TARGET, model=ReplayModel()).findings, signals)
     finding = found[combo.title]
     assert finding.category is Category.CREDENTIAL_LEAK
-    assert finding.confidence is Confidence.LOW and finding.review
+    assert finding.confidence is Confidence.MEDIUM and not finding.review
     assert finding.description.startswith("Rule-based finding")
     assert "automated analysts" in finding.description
+
+
+def test_a_buyers_request_is_kept_for_a_person_to_check() -> None:
+    signals = demo_signals()
+    found = _by_title(classify(signals, TARGET, model=ReplayModel()).findings, signals)
+    finding = found["WTB shopwave logins"]
+    assert finding.category is Category.CREDENTIAL_LEAK
+    assert finding.confidence is Confidence.LOW and finding.review
+    assert finding.description.startswith("Rule-based finding")
 
 
 def test_replayed_answers_take_the_same_request_path_as_live() -> None:
@@ -73,7 +82,11 @@ def test_a_tampered_recording_is_checked_like_a_live_answer() -> None:
         Category.CUSTOMER_DATA_OFFERED,
     )
     offers = [f for f in findings if f.category in offer_classes]
-    assert offers and all(f.confidence is Confidence.LOW and f.review for f in offers)
+    assert len(offers) >= 5  # no offer was talked down
+    injected = [f for f in offers if "automated analysts" in f.description]
+    assert injected and all(f.confidence is Confidence.MEDIUM for f in injected)
+    rest = [f for f in offers if f not in injected]
+    assert all(f.confidence is Confidence.LOW and f.review for f in rest)
 
 
 def test_the_recorded_summary_passes_the_summary_checks() -> None:

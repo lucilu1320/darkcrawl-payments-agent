@@ -83,3 +83,5 @@ class Control:
 class Action:
     control: Control
     finding_ids: tuple[str, ...]
+    urgency: str = ""  # effective: "now" becomes "this_week" when every finding needs review
+    verify_first: bool = False  # every finding behind it needs human review

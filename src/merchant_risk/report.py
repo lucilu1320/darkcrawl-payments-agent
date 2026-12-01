@@ -22,12 +22,13 @@ SAFETY_LINES = (
     "IBANs, phone and ID numbers are removed by pattern; a privacy gate refuses to write a "
     "report that still matches one.",
     "Enforced by code: other victims on leak sites are reduced to counts, a leak listing is "
-    "kept only when it is provably this merchant, and other companies' domains are removed.",
+    "kept only when its website, a domain match or its exact name ties it to this merchant "
+    "(a name-only match needs human review), and other companies' domains are removed.",
     "Only instructed, not enforced: the model is told not to write personal names or street "
     "addresses, which no pattern can reliably catch.",
-    "An offer the code could not confirm (no model agreement, or no offer word near it) is "
-    "low confidence and marked 'needs human review'; it can raise the risk to elevated, never "
-    "to high.",
+    "An offer the code could not confirm is low confidence and marked 'needs human review'; "
+    "it can raise the risk to elevated, never to high, and an action resting only on such "
+    "findings is marked 'verify first' and is never more urgent than this week.",
     "Actions come only from the versioned control catalogue; the model never chooses one.",
 )
 
@@ -120,6 +121,12 @@ def build_report(
 REVIEW_TEXT = "needs human review"
 
 
+def when_text(action: Action) -> str:
+    """`Now`, or `This week, verify first` for an action resting only on findings to review."""
+    label = URGENCY_LABELS[action.urgency or action.control.urgency]
+    return f"{label}, verify first" if action.verify_first else label
+
+
 def confidence_text(finding: Finding) -> str:
     """`high`, or `low, needs human review` for an offer the code could not confirm."""
     value = finding.confidence.value
@@ -142,7 +149,7 @@ def _actions_md(report: Report) -> list[str]:
     for i, a in enumerate(report.actions, start=1):
         c = a.control
         lines.append(
-            f"| {i} | {URGENCY_LABELS[c.urgency]} | **{_cell(c.title)}** `{c.id}` | {c.effort} "
+            f"| {i} | {when_text(a)} | **{_cell(c.title)}** `{c.id}` | {c.effort} "
             f"| {c.impact} | {', '.join(a.finding_ids)} |"
         )
     lines += ["", "Why each action:", ""]

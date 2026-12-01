@@ -99,9 +99,9 @@ class ClaudeModel:
     """Claude via the official SDK. Credentials come from the environment (ANTHROPIC_API_KEY).
 
     `request_timeout` (seconds, default 120) is the whole budget for one call, retries
-    included. Retryable failures (429, 5xx including 529 overloaded, connection errors and
-    timeouts) are retried up to twice with backoff and jitter, but only while enough of the
-    budget is left; anything else fails at once."""
+    included; each attempt gets at most 120 s of it. Retryable failures (429, 5xx including
+    529 overloaded, connection errors and timeouts) are retried up to twice with backoff and
+    jitter, but only while enough of the budget is left; anything else fails at once."""
 
     def __init__(
         self,
@@ -139,7 +139,7 @@ class ClaudeModel:
             if left <= 0:
                 raise ModelError("the Anthropic API did not answer in time", timed_out=True)
             try:
-                return self._once(left, params)
+                return self._once(min(MODEL_TIMEOUT_S, left), params)
             except anthropic.APIError as exc:
                 wait = min(2.0**attempt, 8.0) + random.uniform(0.0, 0.5)
                 room = deadline - self._monotonic() - wait

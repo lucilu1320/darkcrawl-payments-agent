@@ -32,6 +32,7 @@ from merchant_risk.leakview import (
     group_activity,
     group_name,
     leak_query,
+    listing_basis,
     listing_names_merchant,
     listing_signal_text,
     time_left_text,
@@ -233,7 +234,7 @@ class ToolExecutor:
         old = [s for s, fresh in added if s is not None and not fresh]
         return new, old
 
-    def _add_listing(self, listing: LeakListing) -> tuple[Signal | None, bool]:
+    def _add_listing(self, listing: LeakListing, query: str = "") -> tuple[Signal | None, bool]:
         posted = listing.posted_at.value if listing.posted_at else None
         hosts = [onion_host(s.host or s.listing_url or "") for s in listing.leak_sites]
         host = next((h for h in hosts if h), "")
@@ -249,6 +250,7 @@ class ToolExecutor:
                 "group": listing.group[:48],
                 "status": listing.status,
                 "match": listing.match.confidence if listing.match else "medium",
+                "basis": listing_basis(listing, self.target, query) or "",
             },
         )
 
@@ -259,7 +261,7 @@ class ToolExecutor:
             raise ToolInputError("the leak check takes only the merchant's domain or a brand")
         answer = self.client.leaks_check(query, min_confidence=args.min_confidence)
         mine = [x for x in answer.listings if listing_names_merchant(x, self.target, query)]
-        new, old = self._keep([self._add_listing(x) for x in mine])
+        new, old = self._keep([self._add_listing(x, query) for x in mine])
         if not mine:
             return ToolOutcome(f"check_leak_sites: no listing of this merchant found. {NOT_FOUND}")
         header = f"check_leak_sites: {len(mine)} listing(s) of this merchant. {LEAK_GUIDANCE}"

@@ -14,9 +14,9 @@ from dataclasses import dataclass, field, replace
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from merchant_risk.config import Settings, Target
+from merchant_risk.config import ANALYSIS_SECONDS, Settings, Target
 from merchant_risk.llm import ModelClient, ModelError, text_of
-from merchant_risk.models import Category, Confidence, Finding, Signal
+from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Finding, Signal
 from merchant_risk.privacy import scrub
 from merchant_risk.rules import OFFERS, classify_signal, describe, has_injection, offer_near
 from merchant_risk.signals import UNTRUSTED_NOTE, frame
@@ -124,11 +124,16 @@ def _prompt(signals: Sequence[Signal], target: Target) -> str:
 
 
 def classify_with_model(
-    model: ModelClient, signals: Sequence[Signal], target: Target, settings: Settings
+    model: ModelClient,
+    signals: Sequence[Signal],
+    target: Target,
+    settings: Settings,
+    request_timeout: float = ANALYSIS_SECONDS,
 ) -> dict[str, _FindingIn]:
     """The model's classification per signal id. Raises ModelError when unusable."""
     response = model.create(
         max_tokens=16000,
+        request_timeout=request_timeout,
         system=CLASSIFY_SYSTEM,
         thinking={"type": "adaptive"},
         messages=[{"role": "user", "content": _prompt(signals, target)}],
@@ -181,9 +186,14 @@ def _offer_confidence(
     signal: Signal, category: Category, model_cat: Category, proposed: Confidence
 ) -> tuple[Confidence, bool]:
     """High or medium only when the model names the same offer class AND an offer word sits
-    near its noun; otherwise low, and a person should look."""
-    if model_cat is category and proposed is not Confidence.LOW and offer_near(signal, category):
+    near its noun. On a page that tries to steer its reader and carries a real offer, a model
+    that disagrees has been steered, so its disagreement is not evidence: at least medium.
+    Otherwise low, and a person should look."""
+    near = offer_near(signal, category)
+    if model_cat is category and proposed is not Confidence.LOW and near:
         return proposed, False
+    if near and has_injection(signal) and model_cat is not category:
+        return Confidence.MEDIUM, False
     return Confidence.LOW, True
 
 
@@ -197,13 +207,13 @@ def _decide(signal: Signal, proposed: _FindingIn | None, target: Target) -> _Dec
     - elsewhere the model's class wins, still checked by code."""
     rule = classify_signal(signal, target)
     if proposed is None:
-        review = rule.category in OFFERS
+        review = rule.review or rule.category in OFFERS
         return _Decision(signal, rule.category, rule.confidence, rule.description, True, review)
     model_cat = proposed.category
     if model_cat is Category.RANSOMWARE_LISTING and signal.kind != "leak_listing":
         model_cat = Category.CHATTER  # only a leak-site listing can be one
     injected = has_injection(signal)
-    review = False
+    review = rule.review
     if signal.kind == "leak_listing":
         category, confidence = Category.RANSOMWARE_LISTING, rule.confidence
     elif rule.category in OFFERS or injected or rule.precise:
@@ -217,8 +227,16 @@ def _decide(signal: Signal, proposed: _FindingIn | None, target: Target) -> _Dec
     text = clean_description(proposed.description, target)
     if signal.kind == "kipp_answer":
         text = describe(signal, category, target)  # never Kipp's own sentences
+    elif category is not model_cat and injected:
+        text = RULE_LABEL + rule.description  # the model was steered: keep the rule's reading
     elif category is not model_cat:
-        text = RULE_LABEL + rule.description  # the model rejected this class: say who decided
+        # The model disagreed and nothing steered it: say why the code kept the class, and
+        # do not assert what the page offers.
+        text = (
+            f"{RULE_LABEL}the text names {target.display_name} next to an offer word, so it is "
+            f"kept as {CATEGORY_LABELS[category].lower()} for a person to check; the model read "
+            f"it as {CATEGORY_LABELS[model_cat].lower()}."
+        )
     elif injected or not text.strip():
         text = describe(signal, category, target)
     if category is Category.RANSOMWARE_LISTING and "claim" not in text.lower():
@@ -255,13 +273,16 @@ def classify(
     *,
     model: ModelClient | None = None,
     settings: Settings | None = None,
+    request_timeout: float = ANALYSIS_SECONDS,
 ) -> Classification:
     notes: list[str] = []
     proposed: dict[str, _FindingIn] = {}
     method = "rules"
     if model is not None and signals:
         try:
-            proposed = classify_with_model(model, signals, target, settings or Settings())
+            proposed = classify_with_model(
+                model, signals, target, settings or Settings(), request_timeout
+            )
             method = "model"
         except ModelError as exc:
             notes.append(

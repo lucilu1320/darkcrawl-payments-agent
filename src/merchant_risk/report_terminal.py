@@ -7,7 +7,7 @@ from rich.table import Table
 from rich.text import Text
 
 from merchant_risk.models import CATEGORY_LABELS, Finding
-from merchant_risk.report import URGENCY_LABELS, Report, confidence_text, date_text
+from merchant_risk.report import Report, confidence_text, date_text, when_text
 
 LEVEL_STYLES = {
     "high": "bold white on red",
@@ -48,7 +48,7 @@ def _actions_table(report: Report) -> Table:
         c = a.control
         table.add_row(
             str(i),
-            Text(URGENCY_LABELS[c.urgency], style=URGENCY_STYLES[c.urgency]),
+            Text(when_text(a), style=URGENCY_STYLES[a.urgency or c.urgency]),
             Text(c.title),
             c.effort,
             c.impact,
