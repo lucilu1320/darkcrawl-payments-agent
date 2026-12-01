@@ -129,8 +129,12 @@ def run_agent(
                 request_timeout=min(MODEL_TIMEOUT_S, remaining),
             )
         except ModelError as exc:
-            run.stop = "model_error"
-            run.notes.append(f"Research stopped early: {exc}.")
+            if exc.timed_out or monotonic() >= executor.deadline:
+                run.stop = "time_limit"
+                run.notes.append("Research stopped at the time limit; findings so far are kept.")
+            else:
+                run.stop = "model_error"
+                run.notes.append(f"Research stopped early: {exc}.")
             break
         messages.append({"role": "assistant", "content": response.content})
         if response.stop_reason == "pause_turn":

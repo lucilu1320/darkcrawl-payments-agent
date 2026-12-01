@@ -101,7 +101,9 @@ def test_fallback_is_off_for_models_that_do_not_take_it() -> None:
     ],
 )
 def test_every_sdk_error_becomes_a_model_error(response: httpx2.Response) -> None:
-    model = ClaudeModel("claude-sonnet-5-5", client=_client(lambda _: response))
+    model = ClaudeModel(
+        "claude-sonnet-5-5", client=_client(lambda _: response), sleep=lambda _: None
+    )
     with pytest.raises(ModelError):
         model.create(max_tokens=10, messages=[{"role": "user", "content": "hi"}])
 
@@ -115,3 +117,80 @@ def test_a_request_timeout_is_applied_per_call() -> None:
     ClaudeModel("claude-sonnet-5-5", client=_client(slow)).create(
         max_tokens=10, messages=[{"role": "user", "content": "hi"}], request_timeout=7.0
     )
+
+
+def _flaky(statuses: list[int]) -> tuple[anthropic.Anthropic, list[int]]:
+    sent: list[int] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(1)
+        if len(sent) <= len(statuses):
+            body = {"type": "error", "error": {"type": "overloaded_error", "message": "busy"}}
+            return httpx2.Response(statuses[len(sent) - 1], json=body)
+        return httpx2.Response(200, json=_reply(2))
+
+    return _client(handler), sent
+
+
+def test_one_overloaded_answer_is_retried_and_the_run_is_normal() -> None:
+    client, sent = _flaky([529])
+    slept: list[float] = []
+    model = ClaudeModel("claude-sonnet-5-5", client=client, sleep=slept.append)
+    executor = ToolExecutor(client=demo_client(), target=TARGET, deadline=1e12)
+    run = run_agent(model, executor, TARGET, Settings())
+    assert run.stop == "finished" and len(sent) == 2 and len(slept) == 1
+
+
+@pytest.mark.parametrize("status", [429, 500, 503, 529])
+def test_retryable_statuses_are_retried_twice_at_most(status: int) -> None:
+    client, sent = _flaky([status] * 5)
+    model = ClaudeModel("claude-sonnet-5-5", client=client, sleep=lambda _: None)
+    with pytest.raises(ModelError):
+        model.create(max_tokens=10, messages=[{"role": "user", "content": "hi"}])
+    assert len(sent) == 3
+
+
+def test_no_retry_when_the_time_left_is_too_short() -> None:
+    client, sent = _flaky([529])
+    model = ClaudeModel("claude-sonnet-5-5", client=client, sleep=lambda _: None)
+    with pytest.raises(ModelError):
+        model.create(
+            max_tokens=10, messages=[{"role": "user", "content": "hi"}], request_timeout=1.0
+        )
+    assert len(sent) == 1
+
+
+def test_a_bad_request_is_not_retried() -> None:
+    client, sent = _flaky([400])
+    model = ClaudeModel("claude-sonnet-5-5", client=client, sleep=lambda _: None)
+    with pytest.raises(ModelError):
+        model.create(max_tokens=10, messages=[{"role": "user", "content": "hi"}])
+    assert len(sent) == 1
+
+
+def test_thinking_is_sent_only_to_models_that_take_it() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(200, json=_reply(2))
+
+    for name in ("claude-sonnet-5-5", "claude-3-legacy"):
+        ClaudeModel(name, client=_client(handler)).create(
+            max_tokens=10,
+            messages=[{"role": "user", "content": "hi"}],
+            thinking={"type": "adaptive"},
+        )
+    assert "thinking" in bodies[0] and "thinking" not in bodies[1]
+
+
+def test_a_timeout_is_marked_as_one() -> None:
+    def slow(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("slow", request=request)
+
+    model = ClaudeModel("claude-sonnet-5-5", client=_client(slow), sleep=lambda _: None)
+    with pytest.raises(ModelError) as info:
+        model.create(
+            max_tokens=10, messages=[{"role": "user", "content": "hi"}], request_timeout=1.0
+        )
+    assert info.value.timed_out

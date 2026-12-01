@@ -62,7 +62,7 @@ def _live_setup(domain: str, brands: list[str]) -> tuple[Target, Settings, DarkC
             "or try the offline demo with --demo"
         )
     target = Target.parse(domain, brands)
-    model = ClaudeModel(settings.model, fallback=settings.fallback)
+    model = ClaudeModel(settings.model, fallback=settings.fallback, thinking=settings.thinking)
     plan = Plan(
         mode="live",
         researcher=model,

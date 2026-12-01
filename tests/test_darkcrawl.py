@@ -197,3 +197,27 @@ def test_an_oversized_body_is_refused_while_streaming() -> None:
 
 def test_cancel_agent_sends_delete(client: DarkCrawlClient) -> None:
     client.cancel_agent("01KB7Z9V0DEMOJOB000000001A")
+
+
+def test_a_slow_drip_body_cannot_outlive_the_deadline() -> None:
+    now = [0.0]
+
+    class Drip(httpx.SyncByteStream):
+        def __iter__(self) -> Any:
+            for _ in range(100):
+                now[0] += 5.0
+                yield b" "
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=Drip())
+
+    client = DarkCrawlClient(
+        "https://api.example",
+        "k",
+        transport=httpx.MockTransport(handler),
+        monotonic=lambda: now[0],
+        deadline=60.0,
+    )
+    with pytest.raises(DarkCrawlError) as info:
+        client.search_captures("shopwave")
+    assert info.value.code in {"TIME_LIMIT", "TIMEOUT"} and now[0] <= 70.0

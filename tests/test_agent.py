@@ -168,3 +168,10 @@ def test_tools_stop_running_once_the_deadline_passes_mid_turn() -> None:
     request = model.requests[0]
     assert request["thinking"] == {"type": "adaptive"}
     assert 0 < request["request_timeout"] <= 100.0
+
+
+def test_a_model_call_cut_by_the_deadline_stops_as_time_limit() -> None:
+    executor, settings, _ = _setup()
+    model = FakeModel(ModelError("the Anthropic API did not answer in time", timed_out=True))
+    run = run_agent(model, executor, TARGET, settings)
+    assert run.stop == "time_limit"

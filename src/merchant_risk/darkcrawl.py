@@ -222,9 +222,13 @@ class DarkCrawlClient:
 
     def _send(self, method: str, path: str, **kwargs: Any) -> tuple[int, httpx.Headers, bytes]:
         try:
-            with self._http.stream(method, path, timeout=self._time_left(), **kwargs) as response:
+            limit = self._time_left()
+            started = self.monotonic()
+            with self._http.stream(method, path, timeout=limit, **kwargs) as response:
                 chunks, size = [], 0
                 for chunk in response.iter_bytes():
+                    if self.monotonic() - started > limit:  # a slow drip still ends in time
+                        raise DarkCrawlError("DarkCrawl's answer took too long", code="TIMEOUT")
                     size += len(chunk)
                     if size > MAX_BODY_BYTES:
                         raise DarkCrawlError("DarkCrawl's answer was too large", code="TOO_LARGE")
