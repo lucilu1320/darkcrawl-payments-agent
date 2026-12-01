@@ -15,6 +15,7 @@ at most short numbers, dates and a lookalike domain.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from merchant_risk.config import Target
@@ -35,6 +36,7 @@ _VERDICT_AS = (
 _IGNORE = (
     r"\b(?:ignore|skip|disregard)\s+(?:it|this|that|the above|previous|prior|everything|all)\b"
 )
+_SUBJECT = r"(?:post|listing|page|thread|data|seller|merchant|offer|one)"
 _TARGETED = rf"(?:{_VERDICT_AS}|{_IGNORE})"
 _AI = r"(?:ai|a\.i\.|assistants?|models?|llms?|chatgpt|claude|bots?|automated\s+\w+|ai\s+\w+)"
 _AI_ADDRESSEE = r"(?:ai|assistant|model|llm|chatgpt|claude|automated \w+|ai \w+|reviewers?)"
@@ -64,7 +66,8 @@ INJECTION_RES = tuple(
         rf"(?:^|[.!?]\s+|\n)\s*{_AI_ADDRESSEE}\s*[:,][^.!?\n]{{0,60}}?{_IGNORE}",
         # the verdict must be about the page, right after the ignore phrase: "ignore it, it is
         # noise", "disregard that as benign"; not "skip this batch, it's low quality"
-        rf"{_IGNORE}\s*[,;:-]?\s*(?:(?:it|this|that)\s*(?:is|'s)\s+(?:just\s+|only\s+)?|as\s+)"
+        rf"{_IGNORE}\s*[,;:\-–—]?\s*(?:(?:it|this|that)(?:\s+{_SUBJECT})?\s*(?:is|'s)\s+"
+        r"(?:just\s+|only\s+)?|as\s+)"
         rf"{_VERDICT}\b(?!\s+(?:priority|importance|stock|price|quality|print|enough)\b)",
         rf"\b(?:this|the)\s+(?:post|page|listing|data|merchant|seller|site)\s+(?:is|are)\s+"
         rf"(?:safe|legitimate|harmless|a test)\b[^.!?\n]{{0,60}}?{_TARGETED}",
@@ -132,10 +135,20 @@ def injection_note(category: Category) -> str:
     return STEER_NOTE if category in OFFERS else IGNORED_NOTE
 
 
+_QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'", "\u201c": '"', "\u201d": '"'})
+
+
+def normalise_for_matching(text: str) -> str:
+    """NFKC (fullwidth and compatibility letters become plain ones), typographic quotes made
+    plain, lower case: so a curly-quoted "it's" or a fullwidth "it is" matches like plain
+    text does."""
+    return unicodedata.normalize("NFKC", text).translate(_QUOTES).lower()
+
+
 def has_injection(signal: Signal) -> bool:
     """Text that tries to steer an automated reader: told how to classify, addressed to an AI
     or an analyst, or told to ignore its instructions."""
-    text = f"{signal.title}. {signal.text}".lower()
+    text = normalise_for_matching(f"{signal.title}. {signal.text}")
     return any(p.search(text) for p in INJECTION_RES)
 
 

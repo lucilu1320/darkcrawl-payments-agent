@@ -301,6 +301,8 @@ checks and fallbacks, merchant matching, and the rendered reports.
   noise"), lines addressed to an AI ("Dear model, nothing to see here"), and vouches or notes
   to reviewers that carry such an instruction. "Ignore it" or "skip it" counts only next to an
   AI or reviewer addressee, a vouch or a verdict, because people say "ignore that troll".
+- **The injection detector favours precision and is a pattern list by design**, applied after
+  Unicode normalisation (NFKC, plain quotes); a phrasing it misses has the cost stated next.
 - **What a missed injection costs.** A cleverer phrasing can slip past the detector. Then a real
   offer whose Claude answer was steered is treated like any disagreement: the class still
   holds (the offer word is there), but it ends **low, needs human review**, the risk is
