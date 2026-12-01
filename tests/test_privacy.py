@@ -42,11 +42,11 @@ def test_emails_never_survive(local: str, domain: str, before: str, after: str) 
 
 
 @settings(max_examples=150)
-@given(CARD, st.sampled_from(["", " ", "-"]), FILLER)
+@given(CARD, st.sampled_from(["", " ", "-", "."]), FILLER)
 def test_card_numbers_never_survive(card: str, sep: str, filler: str) -> None:
     shown = _grouped(card, sep) if sep else card
     out = scrub(f"{filler} fresh {shown} {filler}")
-    assert card not in re.sub(r"[ -]", "", out)
+    assert card not in re.sub(r"[ .-]", "", out)
     assert find_violations(out) == []
 
 
@@ -127,3 +127,52 @@ def test_scrub_is_idempotent() -> None:
 def test_a_masked_value_wrapped_onto_the_next_table_line_is_not_a_violation() -> None:
     assert find_violations("card password:    │\n│    │ [removed] next") == []
     assert find_violations("password: hunter22") == ["credential"]
+
+
+SECRET_WORD = st.from_regex(r"[a-z]{3,8}[0-9!#$%]{1,4}[A-Za-z]{0,4}", fullmatch=True)
+
+
+@settings(max_examples=150)
+@given(
+    SECRET_WORD,
+    st.sampled_from(
+        [
+            "password {}",
+            "pass {}",
+            "pwd {}",
+            "{} is the password",
+            "the password is {}",
+            "passcode {}",
+        ]
+    ),
+)
+def test_word_form_credentials_lose_their_value(secret: str, form: str) -> None:
+    out = scrub(f"staff login: {form.format(secret)} ok")
+    assert secret not in out
+    assert find_violations(out) == []
+    assert find_violations(f"staff login: {form.format(secret)} ok") != []
+
+
+IBANS = st.sampled_from(
+    [
+        "DE89 3704 0044 0532 0130 00",
+        "GB29NWBK60161331926819",
+        "FR14 2004 1010 0505 0001 3M02 606",
+        "IN12ABCD0001234567",
+    ]
+)
+
+
+@settings(max_examples=40)
+@given(IBANS, FILLER)
+def test_ibans_never_survive(iban: str, filler: str) -> None:
+    out = scrub(f"{filler} wire to {iban} {filler}")
+    assert iban not in out and iban.replace(" ", "") not in out.replace(" ", "")
+    assert find_violations(out) == []
+    assert "iban" in find_violations(iban)
+
+
+def test_plain_words_after_password_are_left_alone() -> None:
+    for text in ("password reuse is high", "no card number, password or customer record"):
+        assert scrub(text) == text
+        assert find_violations(text) == []

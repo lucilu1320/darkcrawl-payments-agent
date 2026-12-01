@@ -16,8 +16,14 @@ URGENCY_LABELS = {"now": "Now", "this_week": "This week", "watch": "Watch"}
 SAFETY_LINES = (
     "A ransomware listing is the group's claim, never a confirmed breach.",
     "Not found is not safe: it means DarkCrawl's data did not show the merchant.",
-    "Personal data is masked; no card number, password or customer record is shown.",
-    "No other victim is named. Actions come only from the versioned control catalogue.",
+    "Enforced by code: emails are masked, and card numbers, CVVs, passwords, secret tokens, "
+    "IBANs, phone and ID numbers are removed by pattern; a privacy gate refuses to write a "
+    "report that still matches one.",
+    "Enforced by code: other victims on leak sites are reduced to counts, a leak listing is "
+    "kept only when it is provably this merchant, and other companies' domains are removed.",
+    "Only instructed, not enforced: the model is told not to write personal names or street "
+    "addresses, which no pattern can reliably catch.",
+    "Actions come only from the versioned control catalogue; the model never chooses one.",
 )
 
 
@@ -106,6 +112,11 @@ def build_report(
     )
 
 
+def date_text(finding: Finding) -> str:
+    """`2026-11-29 (fetched)` or `2026-11-30 (posted)`: what the date is, not just a date."""
+    return f"{finding.date} ({finding.date_kind})" if finding.date else "not stated"
+
+
 def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
@@ -129,13 +140,13 @@ def _actions_md(report: Report) -> list[str]:
 
 def _findings_md(findings: tuple[Finding, ...]) -> list[str]:
     lines = [
-        "| ID | Class | Confidence | First seen | What was found | Source |",
+        "| ID | Class | Confidence | Date | What was found | Source |",
         "|---|---|---|---|---|---|",
     ]
     for f in findings:
         lines.append(
             f"| {f.id} | {CATEGORY_LABELS[f.category]} | {f.confidence.value} | "
-            f"{f.first_seen or 'not stated'} | {_cell(f.description)} | `{_cell(f.source_ref)}` |"
+            f"{date_text(f)} | {_cell(f.description)} | {_cell(f.source_ref)} |"
         )
     return [*lines, ""]
 

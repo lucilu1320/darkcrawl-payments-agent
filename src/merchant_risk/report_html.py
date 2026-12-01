@@ -9,7 +9,7 @@ from html import escape
 from merchant_risk.branding import APP_TITLE, DATA_CREDIT
 from merchant_risk.leakview import LEAK_GUIDANCE
 from merchant_risk.models import CATEGORY_LABELS, Finding
-from merchant_risk.report import SAFETY_LINES, URGENCY_LABELS, Report
+from merchant_risk.report import SAFETY_LINES, URGENCY_LABELS, Report, date_text
 
 _CSS = """
 :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--muted:#5f5f5a;--line:#e3e2dc;--code:#f0efe9;
@@ -73,12 +73,12 @@ def _actions(report: Report) -> str:
 
 def _findings(findings: tuple[Finding, ...]) -> str:
     head = (
-        "<tr><th>ID</th><th>Class</th><th>Confidence</th><th>First seen</th>"
+        "<tr><th>ID</th><th>Class</th><th>Confidence</th><th>Date</th>"
         "<th>What was found</th><th>Source</th></tr>"
     )
     rows = "".join(
         f"<tr><td class='id'>{_e(f.id)}</td><td>{_e(CATEGORY_LABELS[f.category])}</td>"
-        f"<td>{_e(f.confidence.value)}</td><td>{_e(f.first_seen or 'not stated')}</td>"
+        f"<td>{_e(f.confidence.value)}</td><td>{_e(date_text(f))}</td>"
         f"<td>{_e(f.description)}</td><td><code>{_e(f.source_ref)}</code></td></tr>"
         for f in findings
     )
@@ -135,6 +135,7 @@ def render_html(report: Report) -> str:
 <blockquote>{_e(LEAK_GUIDANCE)}</blockquote>
 <h2>How this report was made</h2>
 {_how(report)}
-<footer>{_e(DATA_CREDIT)}. Source references are shown as text, not links.</footer>
+<footer>{_e(DATA_CREDIT)}. Sources are DarkCrawl capture ids, onion hosts and
+Telegram message ids, shown as text, never as links.</footer>
 </main></body></html>
 """

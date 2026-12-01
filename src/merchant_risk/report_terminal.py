@@ -7,7 +7,7 @@ from rich.table import Table
 from rich.text import Text
 
 from merchant_risk.models import CATEGORY_LABELS, Finding
-from merchant_risk.report import URGENCY_LABELS, Report
+from merchant_risk.report import URGENCY_LABELS, Report, date_text
 
 LEVEL_STYLES = {
     "high": "bold white on red",
@@ -23,14 +23,14 @@ def _findings_table(title: str, findings: tuple[Finding, ...]) -> Table:
     table.add_column("ID", no_wrap=True)
     table.add_column("Class", ratio=1)
     table.add_column("Conf.", no_wrap=True)
-    table.add_column("First seen", no_wrap=True)
+    table.add_column("Date", no_wrap=True)
     table.add_column("What was found", ratio=3)
     for f in findings:
         table.add_row(
             Text(f.id),
             Text(CATEGORY_LABELS[f.category]),
             Text(f.confidence.value),
-            Text(f.first_seen or "-"),
+            Text(date_text(f)),
             Text(f.description),
         )
     return table

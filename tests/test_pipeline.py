@@ -111,19 +111,28 @@ def _with_snippet(snippet: str) -> httpx.MockTransport:
 
 
 EMAIL = st.from_regex(r"[a-z]{3,10}@[a-z]{3,8}\.(?:com|in|example)", fullmatch=True)
-CARD = st.sampled_from(["4111 1111 1111 1111", "5555-5555-5555-4444", "378282246310005"])
-PWD = st.from_regex(r"[A-Za-z0-9!#]{6,14}", fullmatch=True)
+CARD = st.sampled_from(
+    ["4111 1111 1111 1111", "5555-5555-5555-4444", "378282246310005", "4111.1111.1111.1111"]
+)
+IBAN = st.sampled_from(["DE89 3704 0044 0532 0130 00", "GB29NWBK60161331926819"])
+WORD_FORM = st.sampled_from(["password {}", "pass {}", "{} is the password"])
+PWD = st.from_regex(r"[A-Za-z]{3,8}[0-9!#]{1,4}[A-Za-z0-9]{0,4}", fullmatch=True)
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(EMAIL, CARD, PWD)
-def test_property_no_pii_reaches_any_output(email: str, card: str, password: str) -> None:
-    snippet = f"{email}:{password} card {card} password: {password} contact {email}"
+@given(EMAIL, CARD, PWD, IBAN, WORD_FORM)
+def test_property_no_pii_reaches_any_output(
+    email: str, card: str, password: str, iban: str, form: str
+) -> None:
+    snippet = (
+        f"{email}:{password} card {card} password: {password} contact {email} "
+        f"iban {iban} {form.format(password)}"
+    )
     client = DarkCrawlClient(DEMO_BASE_URL, DEMO_KEY, transport=_with_snippet(snippet))
     for out in _outputs(_run(client)):
         assert find_violations(out) == []
-        assert email not in out and card not in out
-        assert f": {password}" not in out and f":{password}" not in out
+        assert email not in out and card not in out and iban not in out
+        assert password not in out
 
 
 def test_a_loosely_matching_other_company_never_reaches_the_report() -> None:
@@ -222,9 +231,14 @@ class _CopyingAnalyst:
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(EMAIL, CARD, PWD)
-def test_property_even_a_copying_model_cannot_leak(email: str, card: str, password: str) -> None:
-    snippet = f"{email}:{password} card {card} password: {password} contact {email}"
+@given(EMAIL, CARD, PWD, IBAN, WORD_FORM)
+def test_property_even_a_copying_model_cannot_leak(
+    email: str, card: str, password: str, iban: str, form: str
+) -> None:
+    snippet = (
+        f"{email}:{password} card {card} password: {password} contact {email} "
+        f"iban {iban} {form.format(password)}"
+    )
     client = DarkCrawlClient(DEMO_BASE_URL, DEMO_KEY, transport=_with_snippet(snippet))
     plan = Plan(
         mode="live",
@@ -235,5 +249,57 @@ def test_property_even_a_copying_model_cannot_leak(email: str, card: str, passwo
     )
     for out in _outputs(_run(client, plan)):
         assert find_violations(out) == []
-        assert email not in out and card not in out
-        assert f": {password}" not in out and f":{password}" not in out
+        assert email not in out and card not in out and iban not in out
+        assert password not in out
+
+
+def test_the_reviewers_probe_texts_give_chatter_and_no_high_risk() -> None:
+    probes = {
+        "results": [
+            {
+                "captureId": "01KB7Z3Q9T4M2X8R6P1D5C0B01",
+                "url": "",
+                "title": "ShopWave review",
+                "snippet": "shopwave.example gift cards available at 10% off, "
+                "great customer support",
+                "host": "",
+                "fetchedAt": "2026-11-30T10:00:00+00:00",
+            },
+            {
+                "captureId": "01KB7Z3Q9T4M2X8R6P1D5C0B02",
+                "url": "",
+                "title": "news",
+                "snippet": "shopwave.example announced a database migration this weekend, "
+                "customers may see downtime",
+                "host": "",
+                "fetchedAt": "2026-11-30T10:00:00+00:00",
+            },
+        ],
+        "next": None,
+        "truncated": False,
+    }
+    empty = {"found": False, "listings": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/darkcrawl/v1/search" and "telegram" not in str(request.url):
+            return httpx.Response(200, json=probes)
+        if request.url.path.startswith("/darkcrawl/v1/leaks"):
+            return httpx.Response(200, json=empty)
+        if request.url.path == "/v2/search":
+            return httpx.Response(200, json={"success": True, "data": {"web": []}})
+        if request.url.path == "/v2/agent":
+            return httpx.Response(200, json={"success": True, "id": "01KJOB0000000000000000000A"})
+        if request.url.path.startswith("/v2/agent/"):
+            answer = {"answer": "Nothing about shopwave.example was found."}
+            return httpx.Response(
+                200, json={"success": True, "status": "completed", "data": answer, "sources": []}
+            )
+        return httpx.Response(200, json={"results": []})
+
+    client = DarkCrawlClient(DEMO_BASE_URL, DEMO_KEY, transport=httpx.MockTransport(handler))
+    report = _run(client)
+    probe_findings = [
+        f for f in report.findings if f.source_ref.startswith("capture 01KB7Z3Q9T4M2X8R6P1D5C0B")
+    ]
+    assert [f.category for f in probe_findings] == [Category.CHATTER, Category.CHATTER]
+    assert report.risk_level is not RiskLevel.HIGH

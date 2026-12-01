@@ -31,8 +31,17 @@ SECRET_RES = (
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
     re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"),
 )
+_VALUE = r"(?=\S*[\d!#$%^&*@])\S{4,}"  # a word that looks like a secret: has a digit or symbol
+WORD_CRED_RE = re.compile(
+    rf"\b(?:password|passwd|pwd|pass|passcode)\b(?:\s+is)?\s+(?!\[)({_VALUE})", re.IGNORECASE
+)
+REVERSE_CRED_RE = re.compile(
+    rf"(?<!\S)({_VALUE})\s+is\s+(?:the|my|our)\s+(?:password|pass|pwd|passcode)\b",
+    re.IGNORECASE,
+)
+IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
 INDIAN_PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
-CARD_RE = re.compile(r"(?<![\w])(?:\d[ -]?){12,18}\d(?![\w])")
+CARD_RE = re.compile(r"(?<![\w])(?:\d[ .-]?){12,18}\d(?![\w])")
 IPV4_RE = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 LONG_NUMBER_RE = re.compile(r"(?<![\w+])\+?\d[\d ().-]{8,}\d(?![\w])")
 DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
@@ -77,6 +86,11 @@ def _long_number(match: re.Match[str]) -> str:
     return NUMBER_MARK
 
 
+def _value_removed(match: re.Match[str]) -> str:
+    whole, start = match.group(0), match.start(1) - match.start(0)
+    return whole[:start] + "[removed]" + whole[start + len(match.group(1)) :]
+
+
 def _combo(match: re.Match[str]) -> str:
     return f"{mask_email(match.group(1))}{match.group(2)}[password removed]"
 
@@ -85,6 +99,9 @@ _STEPS: tuple[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]], ...]
     (ONION_RE, "[onion address]"),
     (COMBO_RE, _combo),
     (CRED_RE, r"\1: [removed]"),
+    (WORD_CRED_RE, _value_removed),
+    (REVERSE_CRED_RE, _value_removed),
+    (IBAN_RE, "[IBAN removed]"),
     (CVV_RE, r"\1 [removed]"),
     (EXPIRY_RE, r"\1 [removed]"),
     *((pattern, SECRET_MARK) for pattern in SECRET_RES),
@@ -119,7 +136,8 @@ def find_violations(text: str) -> list[str]:
         ("email", EMAIL_RE.search(text) is not None),
         ("upi_handle", UPI_RE.search(text) is not None),
         ("card_number", _cards_in(text)),
-        ("credential", CRED_LEFT_RE.search(text) is not None),
+        ("credential", any(p.search(text) for p in (CRED_LEFT_RE, WORD_CRED_RE, REVERSE_CRED_RE))),
+        ("iban", IBAN_RE.search(text) is not None),
         ("secret_token", any(p.search(text) for p in SECRET_RES)),
         ("cvv", CVV_RE.search(text) is not None),
     )
