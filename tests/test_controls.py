@@ -14,8 +14,8 @@ def _finding(fid: str, category: Category, confidence: Confidence = Confidence.H
         description="d",
         confidence=confidence,
         source_ref="ref",
-        source_kind="page",
-        first_seen="2026-11-20",
+        date="2026-11-20",
+        date_kind="fetched",
     )
 
 

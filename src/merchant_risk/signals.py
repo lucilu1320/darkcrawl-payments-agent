@@ -38,7 +38,6 @@ def date_only(value: str | None) -> str:
 
 _ULID_RE = re.compile(r"^[0-9A-Za-z]{10,40}$")
 _ONION_HOST_RE = re.compile(r"^[a-z2-7]{56}\.onion$")
-_SAFE_PATH_RE = re.compile(r"[^A-Za-z0-9/._~-]")
 
 
 def safe_id(value: str | None) -> str | None:
@@ -46,27 +45,37 @@ def safe_id(value: str | None) -> str | None:
     return value if value and _ULID_RE.match(value) else None
 
 
-def safe_link(url: str | None) -> str:
-    """An onion or t.me link reduced to scheme, host and a plain path: no query, no fragment,
-    no personal data. Empty when the URL is anything else."""
-    if not url:
-        return ""
-    parts = urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if parts.scheme not in {"http", "https"} or parts.username or parts.password:
-        return ""
-    if not (_ONION_HOST_RE.match(host) or host == "t.me"):
-        return ""
-    path = scrub(parts.path)
-    path = _SAFE_PATH_RE.sub("", path)[:120] if path == parts.path else ""
-    return f"{parts.scheme}://{host}{path}"
+_CHANNEL_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def onion_host(value: str) -> str:
+    """The v3 onion host of a URL or host name, or empty. Never a path: a leak site's path often
+    names its victim, and a query string can carry anything."""
+    raw = value.strip().lower()
+    host = (urlsplit(raw if "://" in raw else f"//{raw}").hostname or "").lower()
+    return host if _ONION_HOST_RE.match(host) else ""
+
+
+def capture_ref(capture_id: str | None, url_or_host: str) -> str:
+    """`capture 01K... on <host>.onion`, as text. A company key cannot open a capture by id;
+    the id names DarkCrawl's stored copy for the operator and the host says where it was."""
+    host = onion_host(url_or_host)
+    if capture_id:
+        return f"capture {capture_id}" + (f" on {host}" if host else "")
+    return f"onion search result on {host}" if host else "onion search result"
+
+
+def telegram_ref(channel: str, message_id: int) -> str:
+    name = channel if _CHANNEL_RE.match(channel) else "unnamed channel"
+    return f"Telegram @{name}, message {int(message_id)}"
 
 
 def frame(signal: Signal) -> str:
     """The block the model sees for one signal. Attributes are written by this code only."""
     facts = "".join(f"\n{k}: {v}" for k, v in sorted(signal.facts.items()))
+    attrs = f'id="{signal.id}" kind="{signal.kind}" {signal.date_kind}="{signal.date}"'
     return (
-        f'<untrusted_data id="{signal.id}" kind="{signal.kind}" first_seen="{signal.first_seen}">\n'
+        f"<untrusted_data {attrs}>\n"
         f"title: {signal.title}\ntext: {signal.text}{facts}\n</untrusted_data>"
     )
 
@@ -91,7 +100,8 @@ class SignalStore:
         title: str,
         text: str,
         source_ref: str,
-        first_seen: str,
+        date: str,
+        date_kind: str = "fetched",
         facts: dict[str, str] | None = None,
         text_limit: int = SNIPPET_CHARS,
     ) -> tuple[Signal | None, bool]:
@@ -107,7 +117,8 @@ class SignalStore:
             title=clean_untrusted(title, 160),
             text=clean_untrusted(text, text_limit),
             source_ref=source_ref,
-            first_seen=date_only(first_seen),
+            date=date_only(date),
+            date_kind=date_kind,
             facts={k: clean_untrusted(v, 120) for k, v in (facts or {}).items() if v},
         )
         self._by_key[key] = signal

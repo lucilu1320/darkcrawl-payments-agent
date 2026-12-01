@@ -104,7 +104,6 @@ def plan_actions(findings: Iterable[Finding], catalogue: Catalogue) -> list[Acti
         Action(
             control=catalogue.controls[control_id],
             finding_ids=tuple(f.id for f in behind),
-            categories=tuple(dict.fromkeys(f.category for f in behind)),
         )
         for control_id, behind in cited.items()
     ]

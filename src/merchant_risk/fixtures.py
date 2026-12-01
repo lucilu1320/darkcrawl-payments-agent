@@ -64,6 +64,8 @@ def _route(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=body)
     if path == "/v2/agent" and request.method == "POST":
         return httpx.Response(200, json=load_fixture("agent_start.json"))
+    if path.startswith("/v2/agent/") and request.method == "DELETE":
+        return httpx.Response(200, json={"success": True})
     if path.startswith("/v2/agent/") and request.method == "GET":
         return httpx.Response(200, json=load_fixture("agent_status.json"))
     return _error(404, "NOT_FOUND", "Not found")

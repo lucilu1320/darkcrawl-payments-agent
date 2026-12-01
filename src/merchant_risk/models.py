@@ -41,14 +41,17 @@ CATEGORY_LABELS: dict[Category, str] = {
 @dataclass(frozen=True)
 class Signal:
     """One thing DarkCrawl returned that mentions the merchant. `text` is untrusted dark-web
-    text, already masked and cut; `source_ref` and `first_seen` come from DarkCrawl's fields."""
+    text, already masked and cut; `source_ref`, `date` and `date_kind` come from DarkCrawl's
+    fields. `date_kind` says what the date is: `posted` (by the source) or `fetched` (when
+    DarkCrawl stored its copy)."""
 
     id: str
     kind: str  # leak_listing | page | telegram | search_result | kipp_answer
     title: str
     text: str
     source_ref: str
-    first_seen: str
+    date: str
+    date_kind: str = "fetched"
     facts: dict[str, str] = field(default_factory=dict)
 
 
@@ -60,8 +63,8 @@ class Finding:
     description: str
     confidence: Confidence
     source_ref: str
-    source_kind: str
-    first_seen: str
+    date: str
+    date_kind: str
 
 
 @dataclass(frozen=True)
@@ -78,4 +81,3 @@ class Control:
 class Action:
     control: Control
     finding_ids: tuple[str, ...]
-    categories: tuple[Category, ...]

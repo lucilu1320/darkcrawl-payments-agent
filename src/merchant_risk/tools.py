@@ -12,7 +12,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from merchant_risk.config import ANSWER_CHARS, KIPP_POLL_INTERVAL_S, MAX_RESULTS_PER_CALL, Target
+from merchant_risk.config import (
+    ANSWER_CHARS,
+    KIPP_POLL_INTERVAL_S,
+    KIPP_POLL_SECONDS,
+    MAX_RESULTS_PER_CALL,
+    Target,
+)
 from merchant_risk.darkcrawl import (
     CaptureHit,
     DarkCrawlClient,
@@ -31,7 +37,15 @@ from merchant_risk.leakview import (
 )
 from merchant_risk.models import Signal
 from merchant_risk.privacy import find_violations
-from merchant_risk.signals import UNTRUSTED_NOTE, SignalStore, frame, safe_id, safe_link
+from merchant_risk.signals import (
+    UNTRUSTED_NOTE,
+    SignalStore,
+    capture_ref,
+    frame,
+    onion_host,
+    safe_id,
+    telegram_ref,
+)
 
 
 def _schema(properties: dict[str, Any]) -> dict[str, Any]:
@@ -179,6 +193,10 @@ class ToolExecutor:
             "ask_kipp": self._ask_kipp,
         }
         handler = handlers.get(name)
+        self.client.deadline, self.client.monotonic = self.deadline, self.monotonic
+        self.client.sleep = self.sleep
+        if self.monotonic() >= self.deadline:
+            return ToolOutcome("Time limit reached; no more calls in this run.", True)
         if handler is None:
             return ToolOutcome(f"Unknown tool {name!r}. Use only the tools listed.", True)
         try:
@@ -191,7 +209,7 @@ class ToolExecutor:
 
     def _guard(self, words: str) -> str:
         text = " ".join(words.split())
-        if not any(term in text.lower() for term in self.target.terms):
+        if not self.target.mentions(text):
             raise ToolInputError(
                 f"the text must name the merchant: one of {list(self.target.terms)}"
             )
@@ -216,15 +234,16 @@ class ToolExecutor:
 
     def _add_listing(self, listing: LeakListing) -> tuple[Signal | None, bool]:
         posted = listing.posted_at.value if listing.posted_at else None
-        site = next((s for s in listing.leak_sites if s.listing_url), None)
+        hosts = [onion_host(s.host or s.listing_url or "") for s in listing.leak_sites]
+        host = next((h for h in hosts if h), "")
         return self.store.add(
             key=f"leak:{listing.group}:{posted or listing.first_seen_by_dark_crawl}",
             kind="leak_listing",
             title=f"Leak-site listing by group {listing.group[:48]}",
             text=listing_signal_text(listing),
-            source_ref=safe_link(site.listing_url if site else None)
-            or f"{self.client.base_url}/darkcrawl/v1/leaks/check",
-            first_seen=posted or listing.first_seen_by_dark_crawl or "",
+            source_ref=f"leak site {host}" if host else "DarkCrawl leak library (no leak site)",
+            date=posted or listing.first_seen_by_dark_crawl or "",
+            date_kind="posted" if posted else "fetched",
             facts={
                 "group": listing.group[:48],
                 "status": listing.status,
@@ -237,7 +256,8 @@ class ToolExecutor:
         answer = self.client.leaks_check(
             self._guard(args.query), min_confidence=args.min_confidence
         )
-        mine = [x for x in answer.listings if listing_names_merchant(x, self.target)]
+        query = args.query.strip().lower()
+        mine = [x for x in answer.listings if listing_names_merchant(x, self.target, query)]
         new, old = self._keep([self._add_listing(x) for x in mine])
         if not mine:
             return ToolOutcome(f"check_leak_sites: no listing of this merchant found. {NOT_FOUND}")
@@ -280,8 +300,9 @@ class ToolExecutor:
                 kind="telegram",
                 title=hit.title or hit.channel,
                 text=hit.snippet,
-                source_ref=safe_link(hit.url) or "Telegram message (via DarkCrawl)",
-                first_seen=hit.posted_at,
+                source_ref=telegram_ref(hit.channel, hit.message_id),
+                date=hit.posted_at,
+                date_kind="posted",
             )
         capture = safe_id(hit.capture_id)
         return self.store.add(
@@ -289,8 +310,8 @@ class ToolExecutor:
             kind="page",
             title=hit.title,
             text=hit.snippet,
-            source_ref=self.client.capture_ref(capture) if capture else safe_link(hit.url),
-            first_seen=hit.fetched_at,
+            source_ref=capture_ref(capture, hit.host or hit.url),
+            date=hit.fetched_at,
         )
 
     def _search_pages(self, raw: dict[str, Any]) -> ToolOutcome:
@@ -315,10 +336,8 @@ class ToolExecutor:
                     kind="page" if capture else "search_result",
                     title=result.title,
                     text=result.description,
-                    source_ref=self.client.capture_ref(capture)
-                    if capture
-                    else safe_link(result.url),
-                    first_seen=result.fetched_at or "",
+                    source_ref=capture_ref(capture, result.url),
+                    date=result.fetched_at or "",
                 )
             )
         new, old = self._keep(added)
@@ -331,35 +350,36 @@ class ToolExecutor:
         question = self._guard(args.question)
         self.kipp_used = True
         job = self.client.start_agent(question)
+        give_up = min(self.monotonic() + KIPP_POLL_SECONDS, self.deadline)
         status = self.client.agent_status(job.id)
-        while (
-            status.status == "processing"
-            and self.monotonic() + KIPP_POLL_INTERVAL_S < self.deadline
-        ):
+        while status.status == "processing" and self.monotonic() + KIPP_POLL_INTERVAL_S < give_up:
             self.sleep(KIPP_POLL_INTERVAL_S)
             status = self.client.agent_status(job.id)
         if status.status != "completed":
-            reason = (
-                "did not finish within the time budget"
-                if status.status == "processing"
-                else "failed"
-            )
-            return ToolOutcome(f"ask_kipp: Kipp {reason}; continue without it.", True)
+            if status.status == "processing":
+                self._cancel(job.id)
+                return ToolOutcome("ask_kipp: Kipp did not finish in time; it was cancelled.", True)
+            return ToolOutcome("ask_kipp: Kipp failed; continue without it.", True)
         answer = str((status.data or {}).get("answer", ""))
         first = next((s for s in status.sources if safe_id(s.scrape_id)), None)
-        ref_id = safe_id(first.scrape_id) if first else None
+        cited = safe_id(first.scrape_id) if first else None
         signal = self.store.add(
             key=f"kipp:{job.id}",
             kind="kipp_answer",
             title="Kipp follow-up answer",
             text=answer,
-            source_ref=self.client.capture_ref(ref_id)
-            if ref_id
-            else f"{self.client.base_url}/v2/agent/{job.id}",
-            first_seen=first.fetched_at or "" if first else "",
+            source_ref=f"Kipp job {job.id}" + (f", citing capture {cited}" if cited else ""),
+            date=first.fetched_at or "" if first else "",
             text_limit=ANSWER_CHARS,
         )
         new, old = self._keep([signal])
         return self._report(
             f"ask_kipp: answered, citing {len(status.sources)} source(s).", new, old
         )
+
+    def _cancel(self, job_id: str) -> None:
+        """Best effort: a job that cannot be cancelled still stops at DarkCrawl's own limits."""
+        try:
+            self.client.cancel_agent(job_id)
+        except DarkCrawlError:
+            return

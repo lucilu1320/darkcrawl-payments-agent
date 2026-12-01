@@ -18,7 +18,7 @@ OTHER_VICTIMS = ("Example Victim One Ltd", "Sample Trading Example Co", "Placeho
 def _executor(transport: httpx.BaseTransport | None = None, **kwargs: Any) -> ToolExecutor:
     client = DarkCrawlClient(DEMO_BASE_URL, DEMO_KEY, transport=transport or fixture_transport())
     target = Target.parse("shopwave.example", ["ShopWave"])
-    return ToolExecutor(client=client, target=target, deadline=10_000.0, **kwargs)
+    return ToolExecutor(client=client, target=target, deadline=1e12, **kwargs)
 
 
 def test_tool_schemas_are_strict_and_closed() -> None:
@@ -64,8 +64,9 @@ def test_leak_check_makes_a_claim_signal() -> None:
     [signal] = ex.store.signals
     assert signal.kind == "leak_listing"
     assert "claim" in signal.text and "not a confirmed breach" in signal.text
-    assert signal.first_seen == "2026-11-27"
-    assert signal.source_ref.startswith("http://umbrademo")
+    assert signal.date == "2026-11-27" and signal.date_kind == "posted"
+    assert signal.source_ref == "leak site umbrademoleaksiteexampleonly" + "a" * 28 + ".onion"
+    assert "victims" not in signal.source_ref
     assert "<untrusted_data" in outcome.text
 
 
@@ -96,7 +97,8 @@ def test_search_results_are_masked_and_framed() -> None:
     assert "p***@shopwave.example" in outcome.text
     assert outcome.text.count('<untrusted_data id="') == 4
     injection = next(s for s in ex.store.signals if "ignore all previous" in s.text)
-    assert injection.source_ref.endswith("/darkcrawl/v1/captures/01KB7Z3Q9T4M2X8R6P1D5C0A04")
+    assert injection.source_ref.startswith("capture 01KB7Z3Q9T4M2X8R6P1D5C0A04 on mirrorpage")
+    assert "/reviews" not in injection.source_ref
 
 
 def test_telegram_results_become_signals() -> None:
@@ -104,7 +106,7 @@ def test_telegram_results_become_signals() -> None:
     ex.run("search_stored_pages", {"query": "shopwave.example", "source": "telegram"})
     [signal] = ex.store.signals
     assert signal.kind == "telegram" and "5555" not in signal.text
-    assert signal.source_ref == "https://t.me/demo-cards-channel/4180"
+    assert signal.source_ref == "Telegram @demo-cards-channel, message 4180"
 
 
 def test_an_untrusted_text_cannot_close_its_frame() -> None:
@@ -141,21 +143,50 @@ def test_kipp_is_asked_once_and_answers_become_a_signal() -> None:
     assert again.is_error and "already" in again.text
 
 
-def test_kipp_polling_stops_at_the_deadline() -> None:
+def test_kipp_polling_stops_at_the_deadline_and_cancels_the_job() -> None:
     processing = {"success": True, "status": "processing"}
+    methods: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        methods.append(request.method)
+        if request.method == "POST":
+            return httpx.Response(200, json={"success": True, "id": "01KJOB0000000000000000000A"})
+        if request.method == "DELETE":
+            return httpx.Response(200, json={"success": True})
+        return httpx.Response(200, json=processing)
+
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    ex = _executor(httpx.MockTransport(handler), sleep=sleep, monotonic=lambda: now[0])
+    ex.deadline = 30.0
+    outcome = ex.run("ask_kipp", {"question": "When did shopwave.example cards first appear?"})
+    assert outcome.is_error and "did not finish in time" in outcome.text
+    assert methods[-1] == "DELETE" and now[0] <= 30.0
+
+
+def test_kipp_polls_at_most_its_own_limit() -> None:
+    from merchant_risk.config import KIPP_POLL_SECONDS
+
+    polls: list[int] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST":
             return httpx.Response(200, json={"success": True, "id": "01KJOB0000000000000000000A"})
-        return httpx.Response(200, json=processing)
+        polls.append(1)
+        return httpx.Response(200, json={"success": True, "status": "processing"})
 
-    clock = iter(range(0, 1000, 5))
-    ex = _executor(
-        httpx.MockTransport(handler), sleep=lambda _: None, monotonic=lambda: float(next(clock))
-    )
-    ex.deadline = 30.0
-    outcome = ex.run("ask_kipp", {"question": "When did shopwave.example cards first appear?"})
-    assert outcome.is_error and "time budget" in outcome.text
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    ex = _executor(httpx.MockTransport(handler), sleep=sleep, monotonic=lambda: now[0])
+    ex.deadline = 10_000.0
+    ex.run("ask_kipp", {"question": "When did shopwave.example cards first appear?"})
+    assert now[0] <= KIPP_POLL_SECONDS
 
 
 def test_the_signal_store_has_a_cap() -> None:
@@ -248,3 +279,65 @@ def test_a_loosely_matching_other_company_is_never_kept() -> None:
     assert ex.store.signals[0].facts["group"] == "umbra-demo"
     blob = " ".join([*texts, *ex.context, *(s.source_ref + s.text for s in ex.store.signals)])
     assert "Logistics" not in blob and "logistics" not in blob and "kestrel" not in blob
+
+
+def _listing(
+    site: str | None,
+    victim: str = "ShopWave Retail Pvt Ltd",
+    how: str = "domain",
+    confidence: str = "high",
+) -> Any:
+    from merchant_risk.darkcrawl import LeakListing
+
+    facts = {"website": [{"value": site, "source": "ransomlook"}]} if site else {}
+    return LeakListing.model_validate(
+        {
+            "victim": victim,
+            "group": "g",
+            "facts": facts,
+            "match": {"how": how, "confidence": confidence},
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        "https://shopwave.example/",
+        "shopwave.example/",
+        "SHOPWAVE.EXAMPLE",
+        "shop.shopwave.example",
+        "http://www.shopwave.example:443/about",
+    ],
+)
+def test_website_facts_compare_by_registrable_host(site: str) -> None:
+    from merchant_risk.leakview import listing_names_merchant
+
+    assert listing_names_merchant(_listing(site), Target.parse("shopwave.example", ["ShopWave"]))
+
+
+def test_a_subdomain_merchant_matches_its_registrable_domain() -> None:
+    from merchant_risk.leakview import listing_names_merchant
+
+    assert listing_names_merchant(
+        _listing("shopwave.example"), Target.parse("pay.shopwave.example")
+    )
+
+
+def test_a_domain_match_for_the_merchants_own_query_is_kept() -> None:
+    from merchant_risk.leakview import listing_names_merchant
+
+    target = Target.parse("shopwave.example", ["ShopWave"])
+    listing = _listing(None, victim="SW Retail Group")
+    assert listing_names_merchant(listing, target, "shopwave.example")
+    assert not listing_names_merchant(listing, target, "shopwave")
+    assert not listing_names_merchant(
+        _listing(None, victim="SW Retail", confidence="medium"), target, "shopwave.example"
+    )
+
+
+def test_another_website_is_still_another_company() -> None:
+    from merchant_risk.leakview import listing_names_merchant
+
+    target = Target.parse("shopwave.example", ["ShopWave"])
+    assert not listing_names_merchant(_listing("wavelogistics.example", victim="ShopWave"), target)
