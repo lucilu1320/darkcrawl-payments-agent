@@ -235,7 +235,8 @@ def _decide(signal: Signal, proposed: _FindingIn | None, target: Target) -> _Dec
         category, confidence = model_cat, proposed.confidence
     if category in OFFERS:
         confidence, review = _offer_confidence(signal, category, model_cat, proposed.confidence)
-    if category is not model_cat and signal.kind != "leak_listing":
+    actionable = category not in (Category.CHATTER, Category.NOISE)
+    if category is not model_cat and signal.kind != "leak_listing" and actionable:
         review = True  # the code kept a class the model did not see: a person decides
     text = clean_description(proposed.description, target)
     if signal.kind == "kipp_answer":
