@@ -1,0 +1,28 @@
+{
+  "checkedAt": "2026-12-01T09:00:00+00:00",
+  "coverage": {"groups": 212, "leakSites": 540, "feedAsOf": "2026-12-01T08:30:00+00:00"},
+  "found": true,
+  "groupNotTracked": null,
+  "limit": 50,
+  "next": null,
+  "listings": [
+    {"victim": "Example Victim One Ltd", "anonymous": false, "group": "umbra-demo", "status": "leaked", "claim": "unverified threat-actor claim",
+     "postedAt": {"value": "2026-11-30T10:00:00+00:00", "source": "ransomlook"}, "firstSeenByDarkCrawl": "2026-11-30T11:00:00+00:00",
+     "leakSites": [], "facts": {}, "notes": ["listing page not captured"]},
+    {"victim": "shopwave.example", "anonymous": false, "group": "umbra-demo", "status": "pending", "claim": "unverified threat-actor claim",
+     "postedAt": {"value": "2026-11-27T14:05:00+00:00", "source": "ransomlook"}, "firstSeenByDarkCrawl": "2026-11-27T15:00:00+00:00",
+     "leakSites": [], "facts": {}, "notes": []},
+    {"victim": "Sample Trading Example Co", "anonymous": false, "group": "umbra-demo", "status": "pending", "claim": "unverified threat-actor claim",
+     "postedAt": {"value": "2026-11-26T08:00:00+00:00", "source": "ransomlook"}, "firstSeenByDarkCrawl": "2026-11-26T09:00:00+00:00",
+     "leakSites": [], "facts": {}, "notes": []},
+    {"victim": "Company #4", "anonymous": true, "group": "kestrel-demo", "status": "pending", "claim": "unverified threat-actor claim",
+     "postedAt": {"value": "2026-11-25T08:00:00+00:00", "source": "ransomlook"}, "firstSeenByDarkCrawl": "2026-11-25T09:00:00+00:00",
+     "leakSites": [], "facts": {}, "notes": ["anonymous listing"]},
+    {"victim": "Placeholder Logistics Example", "anonymous": false, "group": "kestrel-demo", "status": "exposed", "claim": "unverified threat-actor claim",
+     "postedAt": {"value": "2026-11-24T08:00:00+00:00", "source": "ransomlook"}, "firstSeenByDarkCrawl": "2026-11-24T09:00:00+00:00",
+     "leakSites": [], "facts": {}, "notes": []}
+  ],
+  "notFoundMeans": "Not seen on the leak sites DarkCrawl tracks. This is not a statement that the company is safe.",
+  "guidance": "Listings are threat actors' unverified claims; groups exaggerate and re-post. A match below high confidence needs a human check. Facts marked estimated are guesses. Never state a breach as confirmed from this data alone.",
+  "source": ["RansomLook (CC BY 4.0)"]
+}

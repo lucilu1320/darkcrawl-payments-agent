@@ -1,0 +1,12 @@
+.plan/
+.env
+.venv/
+__pycache__/
+*.pyc
+reports/
+.DS_Store
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+dist/

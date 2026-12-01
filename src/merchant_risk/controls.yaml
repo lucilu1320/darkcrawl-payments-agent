@@ -1,0 +1,146 @@
+# Payment-control catalogue. The agent never invents a control: every action in a report is
+# one of these, chosen by code from the finding's class. Change a control here, bump `version`,
+# and the tests check that every class still maps to controls that exist.
+#
+# effort:  low | med | high       (work for the merchant or the risk team)
+# urgency: now | this_week | watch
+# impact:  low | med | high       (how much payment loss it can prevent)
+
+version: "2026-12-02.1"
+
+classes:
+  card_data_offered:
+    controls: [PAY-3DS-STEPUP, PAY-VELOCITY, PAY-SKIMMER-CHECK, PAY-CB-WATCH]
+  credential_leak:
+    controls: [ACC-ROTATE-KEYS, ACC-ENFORCE-2FA, ACC-PAYOUT-REVIEW, ACC-WEBHOOK-SECRETS]
+  customer_data_offered:
+    controls: [CUS-SUPPORT-BRIEF, CUS-ATO-WATCH, CUS-REFUND-WATCH]
+  ransomware_listing:
+    controls: [RAN-CONTACT-MERCHANT, RAN-ENDPOINT-INTEGRITY, ACC-ROTATE-KEYS, RAN-SETTLEMENT-REVIEW]
+  brand_impersonation:
+    controls: [BRD-CALLBACK-ALLOWLIST, BRD-TAKEDOWN, BRD-CUSTOMER-WARNING, BRD-DOMAIN-WATCH]
+  chatter:
+    controls: [MON-BRAND-WATCH]
+  noise:
+    controls: []
+
+controls:
+  - id: PAY-3DS-STEPUP
+    title: Step up 3-D Secure for new devices and newly added cards
+    why: Card data tied to this checkout is offered for sale. Stolen cards are usually tried where they came from, and a 3-D Secure challenge stops a buyer who has the number but not the cardholder's phone.
+    effort: low
+    urgency: now
+    impact: high
+  - id: PAY-VELOCITY
+    title: Tighten velocity limits on card-testing patterns
+    why: Buyers check stolen cards with many small payments. Limit attempts per device, IP and card range, and alert on bursts of declines.
+    effort: low
+    urgency: now
+    impact: high
+  - id: PAY-SKIMMER-CHECK
+    title: Check the checkout pages for skimming scripts
+    why: Card data said to come from one store often means a script on its checkout copies what customers type. Compare the checkout's scripts with the expected set, or move card entry to a hosted checkout.
+    effort: med
+    urgency: now
+    impact: high
+  - id: PAY-CB-WATCH
+    title: Put the merchant on chargeback early-warning watch
+    why: Fraud on sold cards shows up as disputes weeks later. Watch fraud alerts and dispute rates for the next 90 days so a rise is caught early.
+    effort: low
+    urgency: this_week
+    impact: med
+
+  - id: ACC-ROTATE-KEYS
+    title: Rotate payment-dashboard passwords and API keys
+    why: Logins at the merchant's domain are in circulation. A reused password or a key kept on a breached machine lets someone change payouts or issue refunds.
+    effort: low
+    urgency: now
+    impact: high
+  - id: ACC-ENFORCE-2FA
+    title: Enforce two-factor sign-in for every payment-dashboard user
+    why: A leaked password alone should not open the dashboard. Two-factor sign-in makes the leaked logins useless there.
+    effort: low
+    urgency: now
+    impact: high
+  - id: ACC-PAYOUT-REVIEW
+    title: Review recent dashboard sign-ins and payout-account changes
+    why: The costliest misuse of a stolen login is a changed settlement bank account. Check the last 30 days of sign-ins, new users and payout changes.
+    effort: med
+    urgency: this_week
+    impact: high
+  - id: ACC-WEBHOOK-SECRETS
+    title: Rotate webhook secrets and confirm signatures are checked
+    why: If the merchant's systems were reached, webhook secrets may be known. Rotating them and verifying every signature stops forged payment confirmations.
+    effort: low
+    urgency: this_week
+    impact: med
+
+  - id: CUS-SUPPORT-BRIEF
+    title: Brief support to expect social engineering
+    why: Callers who quote real order details are more believable. Support should verify identity before refunds, address changes or card updates.
+    effort: low
+    urgency: now
+    impact: med
+  - id: CUS-ATO-WATCH
+    title: Watch for account takeover on customer accounts
+    why: Leaked customer records feed password guessing and phishing. Step up sign-in from new devices and watch saved-card use on newly accessed accounts.
+    effort: med
+    urgency: this_week
+    impact: high
+  - id: CUS-REFUND-WATCH
+    title: Watch for refund and dispute fraud
+    why: Order data lets fraudsters file convincing refund claims and false disputes. Flag refund requests that do not match delivery records.
+    effort: low
+    urgency: this_week
+    impact: med
+
+  - id: RAN-CONTACT-MERCHANT
+    title: Treat the merchant as elevated risk and contact them
+    why: A ransomware group claims to hold the merchant's data. It is a claim, not a confirmed breach, so ask the merchant directly before acting on it.
+    effort: low
+    urgency: now
+    impact: high
+  - id: RAN-ENDPOINT-INTEGRITY
+    title: Verify webhook endpoints, callback URLs and payout details are unchanged
+    why: An intruder in the merchant's network can redirect payment callbacks or settlements. Confirm the configured endpoints and accounts against a known-good record.
+    effort: low
+    urgency: now
+    impact: high
+  - id: RAN-SETTLEMENT-REVIEW
+    title: Review the settlement hold policy for this merchant
+    why: If the breach is confirmed, refunds and chargebacks may follow. Decide under the normal risk policy whether a hold or a reserve is warranted; never act on the claim alone.
+    effort: med
+    urgency: this_week
+    impact: high
+
+  - id: BRD-CALLBACK-ALLOWLIST
+    title: Allow only the merchant's own domains as checkout callback and redirect URLs
+    why: Fake checkout pages try to send payment flows to lookalike domains. An allowlist stops payments being redirected to them.
+    effort: low
+    urgency: this_week
+    impact: high
+  - id: BRD-TAKEDOWN
+    title: Request a takedown of the phishing kit or fake checkout
+    why: A kit that copies the brand's checkout is being offered. Report the lookalike pages to the host and registrar.
+    effort: med
+    urgency: this_week
+    impact: med
+  - id: BRD-CUSTOMER-WARNING
+    title: Warn customers about fake checkout pages
+    why: Customers who know the real checkout address are harder to fool. A short notice on the site and in order emails helps.
+    effort: low
+    urgency: this_week
+    impact: med
+  - id: BRD-DOMAIN-WATCH
+    title: Monitor for new lookalike checkout domains
+    why: Phishing kits are redeployed on fresh domains. Watch new registrations that contain the brand name.
+    effort: low
+    urgency: watch
+    impact: med
+
+  - id: MON-BRAND-WATCH
+    title: Keep a dark-web watch on the brand and re-check weekly
+    why: Talk about a merchant often comes before an offer of its data. A standing watch catches the change.
+    effort: low
+    urgency: watch
+    impact: low

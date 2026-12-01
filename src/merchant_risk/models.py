@@ -1,0 +1,81 @@
+"""Shared types: the fixed taxonomy, findings and the actions mapped from them."""
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class Category(StrEnum):
+    RANSOMWARE_LISTING = "ransomware_listing"
+    CUSTOMER_DATA_OFFERED = "customer_data_offered"
+    CARD_DATA_OFFERED = "card_data_offered"
+    CREDENTIAL_LEAK = "credential_leak"
+    BRAND_IMPERSONATION = "brand_impersonation"
+    CHATTER = "chatter"
+    NOISE = "noise"
+
+
+class Confidence(StrEnum):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+class RiskLevel(StrEnum):
+    NONE = "none"
+    LOW = "low"
+    ELEVATED = "elevated"
+    HIGH = "high"
+
+
+CATEGORY_LABELS: dict[Category, str] = {
+    Category.RANSOMWARE_LISTING: "Ransomware leak-site listing (claim)",
+    Category.CUSTOMER_DATA_OFFERED: "Customer data offered",
+    Category.CARD_DATA_OFFERED: "Card data offered",
+    Category.CREDENTIAL_LEAK: "Credential leak",
+    Category.BRAND_IMPERSONATION: "Brand impersonation",
+    Category.CHATTER: "Chatter",
+    Category.NOISE: "Noise",
+}
+
+
+@dataclass(frozen=True)
+class Signal:
+    """One thing DarkCrawl returned that mentions the merchant. `text` is untrusted dark-web
+    text, already masked and cut; `source_ref` and `first_seen` come from DarkCrawl's fields."""
+
+    id: str
+    kind: str  # leak_listing | page | telegram | search_result | kipp_answer
+    title: str
+    text: str
+    source_ref: str
+    first_seen: str
+    facts: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Finding:
+    id: str
+    signal_id: str
+    category: Category
+    description: str
+    confidence: Confidence
+    source_ref: str
+    source_kind: str
+    first_seen: str
+
+
+@dataclass(frozen=True)
+class Control:
+    id: str
+    title: str
+    why: str
+    effort: str  # low | med | high
+    urgency: str  # now | this_week | watch
+    impact: str  # low | med | high
+
+
+@dataclass(frozen=True)
+class Action:
+    control: Control
+    finding_ids: tuple[str, ...]
+    categories: tuple[Category, ...]

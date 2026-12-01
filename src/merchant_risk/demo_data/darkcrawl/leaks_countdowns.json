@@ -1,0 +1,23 @@
+{
+  "checkedAt": "2026-12-01T09:00:00+00:00",
+  "coverage": {"groups": 212, "leakSites": 540, "feedAsOf": "2026-12-01T08:30:00+00:00"},
+  "found": true,
+  "groupNotTracked": null,
+  "listings": [
+    {"victim": "shopwave.example", "anonymous": false, "group": "umbra-demo", "status": "pending", "claim": "unverified threat-actor claim",
+     "postedAt": {"value": "2026-11-27T14:05:00+00:00", "source": "ransomlook"}, "firstSeenByDarkCrawl": "2026-11-27T15:00:00+00:00",
+     "leakSites": [{"host": "umbrademoleaksiteexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion", "listingUrl": "http://umbrademoleaksiteexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/victims/shopwave-example", "seen": "listing page captured by DarkCrawl", "siteStatus": "online", "lastChecked": "2026-12-01T08:45:00+00:00"}],
+     "facts": {"website": [{"value": "shopwave.example", "source": "ransomlook", "seenAt": "2026-11-27T15:00:00+00:00"}],
+               "deadline": [{"value": "2026-12-04T00:00:00+00:00", "source": "leak_site", "seenAt": "2026-12-01T08:45:00+00:00"}]},
+     "notes": [],
+     "timeLeft": {"seconds": 226800, "text": "2d 15h", "source": "leak_site", "readAt": "2026-12-01T08:45:00+00:00"}},
+    {"victim": "Sample Trading Example Co", "anonymous": false, "group": "umbra-demo", "status": "pending", "claim": "unverified threat-actor claim",
+     "postedAt": {"value": "2026-11-26T08:00:00+00:00", "source": "ransomlook"}, "firstSeenByDarkCrawl": "2026-11-26T09:00:00+00:00",
+     "leakSites": [], "facts": {"deadline": [{"value": "2026-12-05T00:00:00+00:00", "source": "leak_site", "seenAt": "2026-12-01T08:45:00+00:00"}]},
+     "notes": [],
+     "timeLeft": {"seconds": 313200, "text": "3d 15h", "source": "leak_site", "readAt": "2026-12-01T08:45:00+00:00"}}
+  ],
+  "notFoundMeans": "Not seen on the leak sites DarkCrawl tracks. This is not a statement that the company is safe.",
+  "guidance": "Listings are threat actors' unverified claims; groups exaggerate and re-post. A match below high confidence needs a human check. Facts marked estimated are guesses. Never state a breach as confirmed from this data alone.",
+  "source": ["RansomLook (CC BY 4.0)", "DarkCrawl capture"]
+}

@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "status": "completed",
+  "data": {"answer": "The card shop lists a batch labelled as shopwave.example checkout cards. It was first posted on 2026-11-22 and updated on 2026-11-29, and claims 1,240 cards with CVV and a valid rate of 80% [1]. No price per batch is stated [1]."},
+  "expiresAt": "2026-12-31T09:00:00+00:00",
+  "creditsUsed": 0,
+  "model": "demo",
+  "sources": [{"n": 1, "url": "http://cardshopdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/shop/fresh-batch", "scrapeId": "01KB7Z3Q9T4M2X8R6P1D5C0A08", "fetchedAt": "2026-12-01T08:58:00+00:00", "sha256Markdown": "0000000000000000000000000000000000000000000000000000000000000000", "title": "Fresh CVV and dumps - weekly batch"}],
+  "pagesRead": 2,
+  "steps": 4,
+  "readWithAccount": false,
+  "threadId": "01KB7Z9V0DEMOTHREAD00001A",
+  "threadTurn": 1
+}

@@ -1,0 +1,15 @@
+{
+  "results": [
+    {"captureId": "01KB7Z3Q9T4M2X8R6P1D5C0A05", "url": "http://phishkitdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/kits/shopwave-v3", "title": "ShopWave checkout kit v3",
+     "snippet": "Clone of the ShopWave payment page, OTP relay panel and bot alerts included. Ships with lookalike domain shopwave-pay.example and setup guide.",
+     "host": "phishkitdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion", "fetchedAt": "2026-11-26T03:20:00+00:00", "jobId": null},
+    {"captureId": "01KB7Z3Q9T4M2X8R6P1D5C0A06", "url": "http://forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/t/shopwave-refunds", "title": "shopwave refunds?",
+     "snippet": "anyone know if shopwave still refunds without asking for the parcel back? heard their support is slow this month",
+     "host": "forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion", "fetchedAt": "2026-11-21T17:00:00+00:00", "jobId": null},
+    {"captureId": "01KB7Z3Q9T4M2X8R6P1D5C0A07", "url": "http://poolforumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/t/wave-pumps", "title": "Wave pool pumps for sale",
+     "snippet": "Selling used wave machine pumps, shop wave pool equipment, pickup only, no shipping.",
+     "host": "poolforumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion", "fetchedAt": "2026-11-18T08:00:00+00:00", "jobId": null}
+  ],
+  "next": null,
+  "truncated": false
+}

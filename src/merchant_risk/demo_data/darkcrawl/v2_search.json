@@ -1,0 +1,8 @@
+{
+  "success": true,
+  "data": {"web": [
+    {"url": "http://phishkitdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/kits/shopwave-v3", "title": "ShopWave checkout kit v3", "description": "Clone of the ShopWave payment page, OTP relay panel and bot alerts included.",
+     "position": 1, "captureId": "01KB7Z3Q9T4M2X8R6P1D5C0A05", "fetchedAt": "2026-11-26T03:20:00+00:00"},
+    {"url": "http://fakeloginexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion/login", "title": "ShopWave - verify your account", "description": "Sign in to ShopWave to confirm your order and update your saved card.", "position": 2}
+  ]}
+}

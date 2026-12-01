@@ -1,0 +1,9 @@
+{
+  "results": [
+    {"messageId": 4180, "channelId": "7", "channel": "demo-cards-channel", "url": "https://t.me/demo-cards-channel/4180",
+     "title": "demo cards channel", "snippet": "fresh shopwave.example cards today, 200 pcs with cvv, dm for price. 5555 5555 5555 4444 cvv 321 as proof",
+     "postedAt": "2026-11-30T07:30:00+00:00", "collectedAt": "2026-11-30T08:00:00+00:00"}
+  ],
+  "next": null,
+  "truncated": false
+}
