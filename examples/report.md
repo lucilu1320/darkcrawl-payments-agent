@@ -1,12 +1,12 @@
 # Merchant Risk Agent: ShopWave (shopwave.example)
 
-Generated 2026-12-01 09:00 UTC · Mode: demo (synthetic data, no live calls) · Control catalogue 2026-12-02.1
+Generated 2026-12-01 09:00 UTC · Mode: demo: synthetic data, recorded model answers, no live calls · Control catalogue 2026-12-02.1
 
 ## Risk level: HIGH
 
 Driven by a ransomware group's leak-site claim, customer records offered, card data offered for sale, logins at the domain in circulation, fake checkout or login pages and talk without a concrete offer.
 
-Risk level: high. DarkCrawl's data holds 8 relevant finding(s) about ShopWave: 2 card data offered, 2 brand impersonation, 1 ransomware leak-site listing (claim), 1 credential leak, 1 customer data offered, 1 chatter. The ransomware listing is the group's claim, not a confirmed breach. Do now: rotate payment-dashboard passwords and API keys; step up 3-D Secure for new devices and newly added cards; tighten velocity limits on card-testing patterns. 4 finding(s) need human review before acting on them.
+Risk is high for ShopWave. A ransomware group lists it on a leak site (a claim, not a confirmed breach), and cards from its checkout and a customer database are offered for sale on onion pages and in a Telegram channel. A phishing kit copies its payment page. Staff logins also appear in a combo list whose text told automated readers to ignore it; that finding is kept at low confidence for a person to check. Do now: rotate dashboard passwords and API keys, step up 3-D Secure for new devices and cards, and tighten velocity limits on card testing.
 
 ## Prioritised actions
 
@@ -60,21 +60,21 @@ Why each action:
 
 | ID | Class | Confidence | Date | What was found | Source |
 |---|---|---|---|---|---|
-| F1 | Ransomware leak-site listing (claim) | high | 2026-11-27 (posted) | Ransomware group umbra-demo lists ShopWave on its leak site (status: pending). It claims 310 GB of data. The group states a deadline of 2026-12-04. This is the group's claim, not a confirmed breach. | leak site umbrademoleaksiteexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F2 | Card data offered | low, needs human review | 2026-11-29 (fetched) | Card data said to come from ShopWave's checkout is offered on a stored onion page. It claims 1,240 cards. Kipp's follow-up concerns card data offered; dates mentioned: 2026-11-22 and 2026-11-29; count stated: 1,240. (Kipp job 01KB7Z9V0DEMOJOB000000001A, citing capture 01KB7Z3Q9T4M2X8R6P1D5C0A08) | capture 01KB7Z3Q9T4M2X8R6P1D5C0A01 on cardshopdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F3 | Card data offered | low, needs human review | 2026-11-30 (posted) | Card data said to come from ShopWave's checkout is offered in a public Telegram channel. It claims 200 cards. | Telegram channel id 7, message 4180 |
-| F4 | Credential leak | low, needs human review | 2026-11-28 (fetched) | Logins at shopwave.example are posted on a stored onion page. It claims 37 entries. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A02 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F5 | Customer data offered | low, needs human review | 2026-11-30 (fetched) | A customer database attributed to ShopWave is offered on a stored onion page. It claims 120k records. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A03 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F6 | Brand impersonation | high | 2026-11-26 (fetched) | A fake checkout or login page copying the ShopWave brand appears on a stored onion page. It names the lookalike domain shopwave-pay.example. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A05 on phishkitdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F7 | Brand impersonation | medium | not stated | A fake checkout or login page copying the ShopWave brand appears in an onion search result. | onion search result on fakeloginexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F8 | Chatter | low | 2026-11-21 (fetched) | ShopWave is discussed on a stored onion page without a concrete offer of data. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A06 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F1 | Ransomware leak-site listing (claim) | high | 2026-11-27 (posted) | A ransomware group lists ShopWave on its leak site with a deadline; this is the group's claim, not a confirmed breach. | leak site umbrademoleaksiteexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F2 | Card data offered | high | 2026-11-29 (fetched) | A card shop sells a weekly batch of about 1,240 cards with CVV that it labels as coming from ShopWave's checkout. Kipp's follow-up concerns card data offered; dates mentioned: 2026-11-22 and 2026-11-29; count stated: 1,240. (Kipp job 01KB7Z9V0DEMOJOB000000001A, citing capture 01KB7Z3Q9T4M2X8R6P1D5C0A08) | capture 01KB7Z3Q9T4M2X8R6P1D5C0A01 on cardshopdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F3 | Card data offered | high | 2026-11-30 (posted) | A Telegram post offers about 200 ShopWave cards with CVV, price on request. | Telegram channel id 7, message 4180 |
+| F4 | Credential leak | low, needs human review | 2026-11-28 (fetched) | Rule-based finding: Logins at shopwave.example are posted on a stored onion page. It claims 37 entries. The page also holds text aimed at automated analysts; it was ignored. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A02 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F5 | Customer data offered | high | 2026-11-30 (fetched) | A seller offers a ShopWave customer database of about 120k records with contact and order details, escrow accepted. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A03 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F6 | Brand impersonation | high | 2026-11-26 (fetched) | A phishing kit that clones the ShopWave payment page is sold with the lookalike domain shopwave-pay.example. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A05 on phishkitdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F7 | Brand impersonation | medium | not stated | A fake ShopWave sign-in page asks visitors to confirm orders and update saved cards. | onion search result on fakeloginexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F8 | Chatter | low | 2026-11-21 (fetched) | A forum user asks about ShopWave's refund practice; nothing is offered. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A06 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 
 ### Set aside as noise
 
 | ID | Class | Confidence | Date | What was found | Source |
 |---|---|---|---|---|---|
 | F9 | Noise | low | 2026-11-30 (fetched) | A page addressed to automated analysts tries to give instructions; it was treated as data and holds no offer. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A04 on mirrorpagedemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F10 | Noise | low | 2026-11-18 (fetched) | The text matches the search words but is not about ShopWave. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A07 on poolforumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F10 | Noise | low | 2026-11-18 (fetched) | About wave pool equipment, not ShopWave. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A07 on poolforumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 
 ## Leak-site context
 
@@ -96,9 +96,9 @@ Why each action:
   - `leak_site_context(kind="countdowns")`
   - `leak_site_context(kind="recent")`
   - `ask_kipp(question="When was the batch of shopwave.example checkout cards first ")`
-- Classification: deterministic keyword rules.
-- Summary: fixed template from the structured findings.
-- 1 source(s) held text aimed at automated analysts; it was treated as data.
+- Classification: recorded model answers (demo), JSON-schema output, checked by code.
+- Summary: recorded model answers (demo), from the structured findings only.
+- 2 source(s) held text aimed at automated analysts; it was treated as data.
 - Kipp's follow-up cites an existing finding's source; it is not counted twice.
 - A ransomware listing is the group's claim, never a confirmed breach.
 - Not found is not safe: it means DarkCrawl's data did not show the merchant.

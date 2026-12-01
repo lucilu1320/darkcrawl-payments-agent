@@ -11,7 +11,7 @@ from rich.console import Console
 from merchant_risk.branding import APP_NAME, APP_TITLE
 from merchant_risk.config import ConfigError, Settings, Target
 from merchant_risk.darkcrawl import DarkCrawlClient
-from merchant_risk.demo import DEMO_BRANDS, DEMO_DOMAIN, DEMO_TIME, ScriptedModel, demo_client
+from merchant_risk.demo import DEMO_BRANDS, DEMO_DOMAIN, demo_client, demo_plan
 from merchant_risk.llm import ClaudeModel
 from merchant_risk.pipeline import Plan, run_check
 from merchant_risk.report import PrivacyGateError, write_reports
@@ -42,13 +42,7 @@ def _demo_setup(domain: str, brands: list[str]) -> tuple[Target, Settings, DarkC
             f"merchant-risk check {DEMO_DOMAIN} --demo"
         )
     target = Target.parse(DEMO_DOMAIN, brands or list(DEMO_BRANDS))
-    plan = Plan(
-        mode="demo (synthetic data, no live calls)",
-        researcher=ScriptedModel(),
-        research_label="scripted research plan standing in for Claude (demo)",
-        analyst=None,
-        generated_at=DEMO_TIME,
-    )
+    plan = demo_plan()
     return target, Settings(), demo_client(), plan
 
 

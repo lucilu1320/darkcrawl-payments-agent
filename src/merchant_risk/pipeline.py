@@ -16,12 +16,12 @@ from merchant_risk.summary import write_summary
 from merchant_risk.tools import ToolExecutor
 
 CLASSIFY_LABELS = {
-    "model": "Claude, JSON-schema output, checked by code",
-    "model+rules": "Claude, JSON-schema output, checked by code; rules for skipped signals",
+    "model": "{who}, JSON-schema output, checked by code",
+    "model+rules": "{who}, JSON-schema output, checked by code; rules for skipped signals",
     "rules": "deterministic keyword rules",
 }
 SUMMARY_LABELS = {
-    "model": "written by Claude from the structured findings only",
+    "model": "{who}, from the structured findings only",
     "template": "fixed template from the structured findings",
 }
 
@@ -29,13 +29,14 @@ SUMMARY_LABELS = {
 @dataclass(frozen=True)
 class Plan:
     """Who does what in this run. `analyst` classifies and summarises; None means the
-    deterministic rules and template (demo mode)."""
+    deterministic rules and template. In demo mode it replays recorded answers."""
 
     mode: str
     researcher: ModelClient
     research_label: str
     analyst: ModelClient | None
     generated_at: str
+    analyst_label: str = "Claude"
 
 
 def run_check(
@@ -72,8 +73,8 @@ def run_check(
         generated_at=plan.generated_at,
         mode=plan.mode,
         research=plan.research_label,
-        classification=CLASSIFY_LABELS[result.method],
-        summary_method=SUMMARY_LABELS[how],
+        classification=CLASSIFY_LABELS[result.method].format(who=plan.analyst_label),
+        summary_method=SUMMARY_LABELS[how].format(who=plan.analyst_label),
         catalogue_version=catalogue.version,
         tool_calls=tuple(run.calls),
         stop_reason=run.stop,

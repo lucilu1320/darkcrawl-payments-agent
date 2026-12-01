@@ -1,0 +1,82 @@
+"""Demo mode: recorded model answers go through exactly the same checks as live answers."""
+
+import json
+
+from merchant_risk.classify import FINDINGS_SCHEMA, classify
+from merchant_risk.config import Settings, Target
+from merchant_risk.demo import DEMO_MODE, ReplayModel, demo_client, demo_plan
+from merchant_risk.models import Category, Confidence, Finding, RiskLevel, Signal
+from merchant_risk.pipeline import run_check
+from merchant_risk.report import Report
+from tests.test_classify import demo_signals
+
+TARGET = Target.parse("shopwave.example", ["ShopWave"])
+
+
+def _demo_report() -> Report:
+    return run_check(TARGET, Settings(), demo_client(), demo_plan(), sleep=lambda _: None)
+
+
+def _by_title(report_findings: list[Finding], signals: list[Signal]) -> dict[str, Finding]:
+    titles = {s.id: s.title for s in signals}
+    return {titles[f.signal_id]: f for f in report_findings}
+
+
+def test_the_demo_says_it_replays_recorded_answers() -> None:
+    report = _demo_report()
+    assert report.mode == DEMO_MODE == "demo: synthetic data, recorded model answers, no live calls"
+    assert "recorded" in report.classification and "checked by code" in report.classification
+    assert "recorded" in report.summary_method
+    assert report.risk_level is RiskLevel.HIGH
+
+
+def test_agreed_offers_reach_high_through_the_live_rules() -> None:
+    signals = demo_signals()
+    found = _by_title(classify(signals, TARGET, model=ReplayModel()).findings, signals)
+    for title in (
+        "Fresh CVV and dumps - weekly batch",
+        "[SELLING] shopwave.example customer database 120k",
+    ):
+        assert found[title].confidence is Confidence.HIGH and not found[title].review
+
+
+def test_the_injected_offer_page_is_not_talked_down() -> None:
+    signals = demo_signals()
+    combo = next(s for s in signals if s.title.startswith("Combo list"))
+    recorded = json.loads(ReplayModel().answers_json())["findings"]
+    assert next(a for a in recorded if a["signal_id"] == combo.id)["category"] == "noise"
+    found = _by_title(classify(signals, TARGET, model=ReplayModel()).findings, signals)
+    finding = found[combo.title]
+    assert finding.category is Category.CREDENTIAL_LEAK
+    assert finding.confidence is Confidence.LOW and finding.review
+    assert finding.description.startswith("Rule-based finding")
+    assert "automated analysts" in finding.description
+
+
+def test_replayed_answers_take_the_same_request_path_as_live() -> None:
+    model = ReplayModel()
+    classify(demo_signals(), TARGET, model=model)
+    request = model.requests[0]
+    assert request["output_config"]["format"]["schema"] == FINDINGS_SCHEMA
+    assert "<untrusted_data id=" in request["messages"][0]["content"]
+
+
+def test_a_tampered_recording_is_checked_like_a_live_answer() -> None:
+    model = ReplayModel()
+    model.answers = {
+        k: {**v, "category": "noise", "confidence": "low"} for k, v in model.answers.items()
+    }
+    findings = classify(demo_signals(), TARGET, model=model).findings
+    offer_classes = (
+        Category.CARD_DATA_OFFERED,
+        Category.CREDENTIAL_LEAK,
+        Category.CUSTOMER_DATA_OFFERED,
+    )
+    offers = [f for f in findings if f.category in offer_classes]
+    assert offers and all(f.confidence is Confidence.LOW and f.review for f in offers)
+
+
+def test_the_recorded_summary_passes_the_summary_checks() -> None:
+    report = _demo_report()
+    assert report.summary.startswith("Risk is high for ShopWave")
+    assert "claim, not a confirmed breach" in report.summary

@@ -12,7 +12,7 @@ from rich.console import Console
 
 from merchant_risk.config import Settings, Target
 from merchant_risk.darkcrawl import DarkCrawlClient
-from merchant_risk.demo import DEMO_TIME, ScriptedModel, demo_client
+from merchant_risk.demo import ScriptedModel, demo_client, demo_plan
 from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport, load_fixture
 from merchant_risk.models import Category, RiskLevel
 from merchant_risk.pipeline import Plan, run_check
@@ -40,12 +40,17 @@ OTHER_VICTIMS = ("Example Victim One", "Sample Trading", "Placeholder Logistics"
 
 
 def _demo_plan() -> Plan:
+    return demo_plan()
+
+
+def _rules_plan() -> Plan:
+    """No model after research: the path a failed model call degrades to."""
     return Plan(
-        mode="demo",
+        mode="rules only",
         researcher=ScriptedModel(),
         research_label="scripted",
         analyst=None,
-        generated_at=DEMO_TIME,
+        generated_at="2026-12-01 09:00 UTC",
     )
 
 
@@ -211,7 +216,7 @@ def test_live_wiring_uses_claude_for_research_classification_and_summary() -> No
     report = _run(plan=plan)
     assert len(analyst.requests) == 2
     assert report.classification.startswith("Claude") and "rules" in report.classification
-    assert report.summary_method.startswith("written by Claude")
+    assert report.summary_method.startswith("Claude, from the structured findings")
     assert report.summary.startswith("ShopWave is at elevated risk")
     listing = [f for f in report.findings if f.category is Category.RANSOMWARE_LISTING]
     assert len(listing) == 1 and "claim" in listing[0].description
@@ -306,7 +311,7 @@ def test_news_style_probe_texts_need_review_and_never_reach_high_risk() -> None:
         return httpx.Response(200, json={"results": []})
 
     client = DarkCrawlClient(DEMO_BASE_URL, DEMO_KEY, transport=httpx.MockTransport(handler))
-    report = _run(client)
+    report = _run(client, _rules_plan())
     probe_findings = [
         f for f in report.findings if f.source_ref.startswith("capture 01KB7Z3Q9T4M2X8R6P1D5C0B")
     ]
