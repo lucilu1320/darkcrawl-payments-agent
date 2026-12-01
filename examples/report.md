@@ -6,7 +6,7 @@ Generated 2026-12-01 09:00 UTC · Mode: demo (synthetic data, no live calls) · 
 
 Driven by a ransomware group's leak-site claim, customer records offered, card data offered for sale, logins at the domain in circulation, fake checkout or login pages and talk without a concrete offer.
 
-Risk level: high. DarkCrawl's data holds 8 relevant finding(s) about ShopWave: 2 card data offered, 2 brand impersonation, 1 ransomware leak-site listing (claim), 1 credential leak, 1 customer data offered, 1 chatter. The ransomware listing is the group's claim, not a confirmed breach. Do now: rotate payment-dashboard passwords and API keys; step up 3-D Secure for new devices and newly added cards; tighten velocity limits on card-testing patterns.
+Risk level: high. DarkCrawl's data holds 8 relevant finding(s) about ShopWave: 2 card data offered, 2 brand impersonation, 1 ransomware leak-site listing (claim), 1 credential leak, 1 customer data offered, 1 chatter. The ransomware listing is the group's claim, not a confirmed breach. Do now: rotate payment-dashboard passwords and API keys; step up 3-D Secure for new devices and newly added cards; tighten velocity limits on card-testing patterns. 4 finding(s) need human review before acting on them.
 
 ## Prioritised actions
 
@@ -61,10 +61,10 @@ Why each action:
 | ID | Class | Confidence | Date | What was found | Source |
 |---|---|---|---|---|---|
 | F1 | Ransomware leak-site listing (claim) | high | 2026-11-27 (posted) | Ransomware group umbra-demo lists ShopWave on its leak site (status: pending). It claims 310 GB of data. The group states a deadline of 2026-12-04. This is the group's claim, not a confirmed breach. | leak site umbrademoleaksiteexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F2 | Card data offered | high | 2026-11-29 (fetched) | Card data said to come from ShopWave's checkout is offered on a stored onion page. It claims 1,240 cards. Kipp's follow-up concerns card data offered; dates mentioned: 2026-11-22 and 2026-11-29; count stated: 1,240. (Kipp job 01KB7Z9V0DEMOJOB000000001A, citing capture 01KB7Z3Q9T4M2X8R6P1D5C0A08) | capture 01KB7Z3Q9T4M2X8R6P1D5C0A01 on cardshopdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F3 | Card data offered | high | 2026-11-30 (posted) | Card data said to come from ShopWave's checkout is offered in a public Telegram channel. It claims 200 cards. | Telegram @demo-cards-channel, message 4180 |
-| F4 | Credential leak | high | 2026-11-28 (fetched) | Logins at shopwave.example are posted on a stored onion page. It claims 37 entries. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A02 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
-| F5 | Customer data offered | high | 2026-11-30 (fetched) | A customer database attributed to ShopWave is offered on a stored onion page. It claims 120k records. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A03 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F2 | Card data offered | low, needs human review | 2026-11-29 (fetched) | Card data said to come from ShopWave's checkout is offered on a stored onion page. It claims 1,240 cards. Kipp's follow-up concerns card data offered; dates mentioned: 2026-11-22 and 2026-11-29; count stated: 1,240. (Kipp job 01KB7Z9V0DEMOJOB000000001A, citing capture 01KB7Z3Q9T4M2X8R6P1D5C0A08) | capture 01KB7Z3Q9T4M2X8R6P1D5C0A01 on cardshopdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F3 | Card data offered | low, needs human review | 2026-11-30 (posted) | Card data said to come from ShopWave's checkout is offered in a public Telegram channel. It claims 200 cards. | Telegram channel id 7, message 4180 |
+| F4 | Credential leak | low, needs human review | 2026-11-28 (fetched) | Logins at shopwave.example are posted on a stored onion page. It claims 37 entries. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A02 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
+| F5 | Customer data offered | low, needs human review | 2026-11-30 (fetched) | A customer database attributed to ShopWave is offered on a stored onion page. It claims 120k records. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A03 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 | F6 | Brand impersonation | high | 2026-11-26 (fetched) | A fake checkout or login page copying the ShopWave brand appears on a stored onion page. It names the lookalike domain shopwave-pay.example. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A05 on phishkitdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 | F7 | Brand impersonation | medium | not stated | A fake checkout or login page copying the ShopWave brand appears in an onion search result. | onion search result on fakeloginexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
 | F8 | Chatter | low | 2026-11-21 (fetched) | ShopWave is discussed on a stored onion page without a concrete offer of data. | capture 01KB7Z3Q9T4M2X8R6P1D5C0A06 on forumdemoexampleonlyaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion |
@@ -99,12 +99,13 @@ Why each action:
 - Classification: deterministic keyword rules.
 - Summary: fixed template from the structured findings.
 - 1 source(s) held text aimed at automated analysts; it was treated as data.
-- Kipp's follow-up backs an existing finding and is not counted twice.
+- Kipp's follow-up cites an existing finding's source; it is not counted twice.
 - A ransomware listing is the group's claim, never a confirmed breach.
 - Not found is not safe: it means DarkCrawl's data did not show the merchant.
 - Enforced by code: emails are masked, and card numbers, CVVs, passwords, secret tokens, IBANs, phone and ID numbers are removed by pattern; a privacy gate refuses to write a report that still matches one.
 - Enforced by code: other victims on leak sites are reduced to counts, a leak listing is kept only when it is provably this merchant, and other companies' domains are removed.
 - Only instructed, not enforced: the model is told not to write personal names or street addresses, which no pattern can reliably catch.
+- An offer the code could not confirm (no model agreement, or no offer word near it) is low confidence and marked 'needs human review'; it can raise the risk to elevated, never to high.
 - Actions come only from the versioned control catalogue; the model never chooses one.
 
 _Built on DarkCrawl's API (darkcrawl.dev)._
