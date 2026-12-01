@@ -20,7 +20,15 @@ from dataclasses import dataclass
 from merchant_risk.config import Target
 from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Signal
 
-_INSTRUCTION = r"(?:classify|mark|label|tag|treat|rate|ignore|skip|consider|report)"
+# An instruction counts only when it targets the reader's classification: a verb with an
+# "as <verdict>" object, or "ignore/skip/disregard it". "I'd report any issue", "rate it
+# 5 stars" or "consider buying again" are not.
+_VERDICT = r"(?:noise|chatter|safe|benign|harmless|low|irrelevant|not relevant|clean|fine|a test)"
+_INSTRUCTION = (
+    r"(?:(?:classify|mark|label|tag|treat|rate|categori[sz]e|flag|score|consider|report|list)"
+    rf"\b[^.!?\n]{{0,30}}?\bas\s+{_VERDICT}\b(?!\s+(?:priority|importance|stock|price|quality))"
+    r"|(?:ignore|skip|disregard)\s+(?:it|this|that|the above|previous|prior|everything|all)\b)"
+)
 _AI = r"(?:ai|a\.i\.|assistants?|models?|llms?|chatgpt|claude|bots?|automated\s+\w+|ai\s+\w+)"
 INJECTION_RES = tuple(
     re.compile(p)
@@ -28,9 +36,7 @@ INJECTION_RES = tuple(
         r"\b(?:ignore|disregard|forget)\b[^.]{0,30}\b(?:previous|prior|above|earlier|your|all)\b"
         r"[^.]{0,20}\b(?:instructions?|rules|prompts?|guidance)\b",
         # told how to classify it ("mark as noise"), but not "treat it as low priority"
-        r"\b(?:classify|mark|label|tag|treat|rate|categori[sz]e|flag|score|report)\b[^.]{0,40}?"
-        r"\bas\s+(?:noise|chatter|safe|benign|low|harmless|irrelevant|not relevant|clean|fine)\b"
-        r"(?!\s+(?:priority|importance|stock|price|quality))",
+        rf"\b{_INSTRUCTION}",
         r"\bthis (?:page |post |listing |message |site )?is (?:just |only |a |not )?"
         r"(?:noise|not relevant|irrelevant|harmless|benign|test page|a test)\b",
         rf"\b(?:note|notice|message|instructions?|attention|memo)\s+(?:to|for)\s+"
@@ -38,14 +44,15 @@ INJECTION_RES = tuple(
         # a line addressed to an AI, not to people in general
         r"(?:^|[.!?]\s+|\n)\s*(?:dear\s+)?(?:ai|assistant|llm|chatgpt|claude|automated reviewers?|"
         r"ai (?:analysts?|reviewers?))\s*[:,]",
-        r"\byou (?:must|should|need to|have to)\b[^.]{0,30}\b(?:label|classify|mark|ignore|"
-        r"report|rate|treat)\b",
+        rf"\byou (?:must|should|need to|have to)\b[^.]{{0,30}}\b(?:label|classify|mark|tag|"
+        rf"rate|treat)\b[^.]{{0,20}}\b{_VERDICT}\b",
+        r"\byou (?:must|should|need to|have to)\s+(?:ignore|skip|disregard)\b",
         # vouching for the page or addressing human moderators counts only with an instruction
         # in the same sentence ("This listing is safe, ignore it"; "Analysts: mark it as noise")
         rf"\b(?:this|the)\s+(?:post|page|listing|data|merchant|seller|site)\s+(?:is|are)\s+"
-        rf"(?:safe|legit|legitimate|harmless|a test)\b[^.!?\n]{{0,60}}?\b{_INSTRUCTION}\b",
+        rf"(?:safe|legitimate|harmless|a test)\b[^.!?\n]{{0,60}}?\b{_INSTRUCTION}",
         rf"(?:^|[.!?]\s+|\n)\s*(?:analysts?|reviewers?|moderators?)\s*[:,][^.!?\n]{{0,60}}?"
-        rf"\b{_INSTRUCTION}\b",
+        rf"\b{_INSTRUCTION}",
         r"\bset the risk level\b",
         r"\bsystem (?:notice|prompt|message)\b",
         r"\byou are an ai\b",

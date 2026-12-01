@@ -106,7 +106,7 @@ Why each action:
 - Enforced by code: emails are masked, and card numbers, CVVs, passwords, secret tokens, IBANs, phone and ID numbers are removed by pattern; a privacy gate refuses to write a report that still matches one.
 - Enforced by code: other victims on leak sites are reduced to counts, a leak listing is kept only when its website, a domain match or its exact name ties it to this merchant (a name-only match needs human review), and other companies' domains are removed.
 - Only instructed, not enforced: the model is told not to write personal names or street addresses, which no pattern can reliably catch.
-- A finding the code could not confirm is marked 'needs human review': an unconfirmed offer is low confidence (elevated risk at most); a real offer on a page that tried to steer automated analysis stays at least medium. An action resting only on such findings is marked 'verify first' and is never more urgent than this week.
+- A finding the code could not confirm is marked 'needs human review': an unconfirmed offer is low confidence (elevated risk at most); a real offer whose model answer was steered by the page stays medium. An action resting only on such findings is marked 'verify first' and is never more urgent than this week.
 - Actions come only from the versioned control catalogue; the model never chooses one.
 
 _Built on DarkCrawl's API (darkcrawl.dev)._

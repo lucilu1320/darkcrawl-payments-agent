@@ -19,11 +19,12 @@ from merchant_risk.llm import ModelClient, ModelError, text_of
 from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Finding, Signal
 from merchant_risk.privacy import scrub
 from merchant_risk.rules import (
+    IGNORED_NOTE,
     OFFERS,
+    STEER_NOTE,
     classify_signal,
     describe,
     has_injection,
-    injection_note,
     offer_near,
 )
 from merchant_risk.signals import UNTRUSTED_NOTE, frame
@@ -197,11 +198,11 @@ def _offer_confidence(
     that disagrees has been steered, so its disagreement is not evidence: at least medium.
     Otherwise low, and a person should look."""
     near = offer_near(signal, category)
+    agrees = model_cat is category and proposed is not Confidence.LOW
     if near and has_injection(signal):
-        # A steered answer is not evidence either way: no downgrade of the class or the
-        # confidence below medium, and never without a person checking.
-        agrees = model_cat is category and proposed is not Confidence.LOW
-        return (proposed if agrees else Confidence.MEDIUM), True
+        # The model confirmed the offer: injected text must not delay action. Otherwise the
+        # model was steered: no downgrade below medium, and a person checks first.
+        return (proposed, False) if agrees else (Confidence.MEDIUM, True)
     if model_cat is category and proposed is not Confidence.LOW and near:
         return proposed, False
     return Confidence.LOW, True
@@ -242,7 +243,8 @@ def _decide(signal: Signal, proposed: _FindingIn | None, target: Target) -> _Dec
     elif injected:
         # The model's words are never used on a page that tried to steer it.
         label = RULE_LABEL if category is not model_cat else ""
-        note = injection_note(category) if category is not Category.NOISE else ""
+        steered = category in OFFERS and review
+        note = (STEER_NOTE if steered else IGNORED_NOTE) if category is not Category.NOISE else ""
         text = label + describe(signal, category, target) + note
     elif category is not model_cat:
         text = _kept_against_model(category, model_cat, target)
