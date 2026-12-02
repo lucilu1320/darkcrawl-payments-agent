@@ -247,3 +247,25 @@ def test_peek_does_not_use_the_ticket() -> None:
     late = tickets.issue("target")
     clock.now += 61
     assert not tickets.peek(late)
+
+
+def test_a_session_holds_one_open_ticket_and_a_replaced_one_is_refunded() -> None:
+    limiter = Limiter(daily_cap=5)
+    tickets: Tickets[str] = Tickets()
+    _, refund = limiter.reserve("c1")
+    first = tickets.issue("first", refund, session="s1", owner="c1")
+    assert tickets.release("s1") and not tickets.release("s1")
+    assert limiter.runs_today == 0 and tickets.redeem(first) is None
+    _, refund = limiter.reserve("c1")
+    second = tickets.issue("second", refund, session="s1", owner="c1")
+    _, refund = limiter.reserve("c1")
+    third = tickets.issue("third", refund, session="s1", owner="c1")  # replaces, refunds once
+    assert tickets.waiting() == 1 and limiter.runs_today == 1
+    assert tickets.redeem(second) is None and tickets.redeem(third) == "third"
+
+
+def test_held_by_finds_a_visitors_waiting_ticket() -> None:
+    tickets: Tickets[str] = Tickets()
+    tickets.issue("a", session="s1", owner="c1")
+    tickets.issue("b", session="s2")
+    assert tickets.held_by("c1") and not tickets.held_by("c2") and not tickets.held_by(None)

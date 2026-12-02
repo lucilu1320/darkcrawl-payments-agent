@@ -52,6 +52,7 @@ DONE = "Done."
 QUEUED = "Passcode accepted. The live check is queued; it can take a few minutes."
 EXPIRED = "This check has expired or was already used. Run it again."
 QUEUE_FULL = "The live queue is full. Try again in a few minutes."
+ALREADY_WAITING = "You already have a check waiting."
 FRAME_HEIGHT_PX = 900
 
 _PSL = PublicSuffixList()  # the pinned, bundled snapshot; no network
@@ -183,10 +184,12 @@ async def authorize(
     *,
     env: Mapping[str, str] | None = None,
     sleep: Sleep = asyncio.sleep,
+    session: str | None = None,
 ) -> tuple[str, str | None]:
     """The fast step: (status line, ticket or None). Order: configuration, passcode, input,
     live queue, caps, so a refused request never spends a run. A ticket that expires unused
-    gives its run back. A wrong passcode waits
+    gives its run back. A session holds one waiting check (a repeat click replaces and refunds
+    it); a known visitor holds one across sessions. A wrong passcode waits
     WRONG_DELAY_S without holding any shared lock, so it never delays anyone else."""
     source = os.environ if env is None else env
     if not live_configured(source):
@@ -199,6 +202,10 @@ async def authorize(
         target = validate(domain, brand)
     except LiveError as exc:
         return str(exc), None
+    tickets.release(session)  # a repeat click replaces this session's waiting check
+    if tickets.held_by(client):
+        log.info("live check refused: visitor already waiting")
+        return ALREADY_WAITING, None
     if tickets.waiting() >= LIVE_QUEUE_DEPTH:
         log.info("live check refused: queue full")
         return QUEUE_FULL, None
@@ -206,7 +213,7 @@ async def authorize(
     if full:
         log.info("live check refused: cap")
         return full, None
-    return QUEUED, tickets.issue(target, refund)
+    return QUEUED, tickets.issue(target, refund, session=session, owner=client)
 
 
 def run_ticket(ticket: str | None, tickets: Tickets[Target], *, stage: Stage) -> tuple[str, str]:

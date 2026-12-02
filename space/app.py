@@ -119,8 +119,15 @@ async def authorize_live(
     """The fast step: a status line, and a ticket for the State only when the check may run."""
     headers = dict(request.headers) if request is not None else {}
     host = request.client.host if request is not None and request.client is not None else None
+    session = request.session_hash if request is not None else None
     status, ticket = await live_service.authorize(
-        domain or "", brand or "", passcode or "", IDENTIFY(headers, host), LIMITER, TICKETS
+        domain or "",
+        brand or "",
+        passcode or "",
+        IDENTIFY(headers, host),
+        LIMITER,
+        TICKETS,
+        session=session,
     )
     return status, ticket if ticket else gr.skip()
 

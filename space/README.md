@@ -52,6 +52,9 @@ All of these are enforced on the server:
   only one goes at a time.
   - At most 4 approved checks wait behind the running one; a fifth is told the queue is full,
     without spending a run.
+  - A browser session holds one waiting check. Clicking again replaces it, and the replaced
+    check's run is given back. A known visitor holds one waiting check across sessions; a second
+    is told "You already have a check waiting."
   - A ticket stays valid for the worst wait: (research limit + analysis budget) × 5, capped at
     45 minutes. With the defaults that is 45 minutes.
   - A ticket that expires unused gives its run back, to both the page-wide count and the

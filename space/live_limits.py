@@ -182,42 +182,87 @@ def _nothing() -> None:
     return None
 
 
+@dataclass(frozen=True)
+class _Entry[T]:
+    expires: float
+    value: T
+    refund: Callable[[], None]
+    session: str | None
+    owner: str | None
+
+
 @dataclass
 class Tickets[T]:
     """One-use, expiring tickets: the fast check issues one, the slow run redeems it. A ticket
-    that expires unused calls its refund, so the run it reserved is given back."""
+    that expires unused, or is replaced by its session's next one, calls its refund, so the run
+    it reserved is given back. A session holds at most one open ticket."""
 
     clock: Callable[[], float] = time.monotonic
     ttl: float = MAX_TICKET_SECONDS
     _lock: threading.Lock = field(default_factory=threading.Lock)
-    _open: dict[str, tuple[float, T, Callable[[], None]]] = field(default_factory=dict)
+    _open: dict[str, _Entry[T]] = field(default_factory=dict)
+
+    def _drop(self, gone: set[str]) -> list[Callable[[], None]]:
+        """Remove these tickets (caller holds the lock); return their refunds to call."""
+        refunds = [entry.refund for key, entry in self._open.items() if key in gone]
+        self._open = {k: v for k, v in self._open.items() if k not in gone}
+        return refunds
 
     def _sweep(self) -> list[Callable[[], None]]:
-        """Drop expired tickets (caller holds the lock); return their refunds to call."""
         now = self.clock()
-        expired = [entry[2] for entry in self._open.values() if entry[0] <= now]
-        self._open = {k: v for k, v in self._open.items() if v[0] > now}
-        return expired
+        return self._drop({k for k, v in self._open.items() if v.expires <= now})
 
     @staticmethod
     def _refund(refunds: list[Callable[[], None]]) -> None:
         for refund in refunds:
             refund()
 
-    def issue(self, value: T, refund: Callable[[], None] = _nothing) -> str:
+    def issue(
+        self,
+        value: T,
+        refund: Callable[[], None] = _nothing,
+        *,
+        session: str | None = None,
+        owner: str | None = None,
+    ) -> str:
+        """A new ticket. Any open ticket of the same session is released and refunded."""
         token = secrets.token_urlsafe(24)
         with self._lock:
-            expired = self._sweep()
-            self._open = {**self._open, token: (self.clock() + self.ttl, value, refund)}
-        self._refund(expired)
+            refunds = self._sweep()
+            if session:
+                refunds += self._drop({k for k, v in self._open.items() if v.session == session})
+            entry = _Entry(self.clock() + self.ttl, value, refund, session, owner)
+            self._open = {**self._open, token: entry}
+        self._refund(refunds)
         return token
+
+    def release(self, session: str | None) -> bool:
+        """Release and refund the session's open ticket; whether there was one."""
+        if not session:
+            return False
+        with self._lock:
+            refunds = self._sweep()
+            mine = {k for k, v in self._open.items() if v.session == session}
+            refunds += self._drop(mine)
+        self._refund(refunds)
+        return bool(mine)
+
+    def held_by(self, owner: str | None) -> bool:
+        """Whether this visitor already has a check waiting (never true for an unknown one)."""
+        if not owner:
+            return False
+        with self._lock:
+            refunds = self._sweep()
+            held = any(entry.owner == owner for entry in self._open.values())
+        self._refund(refunds)
+        return held
 
     def waiting(self) -> int:
         """Approved checks still waiting for their turn (expired ones are refunded first)."""
         with self._lock:
-            expired = self._sweep()
+            refunds = self._sweep()
             count = len(self._open)
-        self._refund(expired)
+        self._refund(refunds)
         return count
 
     def peek(self, token: str | None) -> bool:
@@ -225,9 +270,9 @@ class Tickets[T]:
         if not token:
             return False
         with self._lock:
-            expired = self._sweep()
+            refunds = self._sweep()
             found = token in self._open
-        self._refund(expired)
+        self._refund(refunds)
         return found
 
     def redeem(self, token: str | None) -> T | None:
@@ -235,11 +280,8 @@ class Tickets[T]:
         if not token:
             return None
         with self._lock:
+            refunds = self._sweep()  # an expired ticket is refunded here, not returned
             entry = self._open.get(token)
             self._open = {k: v for k, v in self._open.items() if k != token}
-            expired = self._sweep()
-        if entry is not None and entry[0] <= self.clock():
-            expired.append(entry[2])
-            entry = None
-        self._refund(expired)
-        return None if entry is None else entry[1]
+        self._refund(refunds)
+        return None if entry is None else entry.value
