@@ -17,7 +17,10 @@ find "$ROOT/space" \( -name '*.pyc' -o -name '.DS_Store' \) -type f -delete
 
 rm -rf "$DEST"
 mkdir -p "$DEST"
-(cd "$SRC" && tar --exclude='__pycache__' --exclude='*.pyc' --exclude='.DS_Store' -cf - .) \
+# Only the files git tracks (a new module must be added to git first): never caches, .env files
+# or anything else that happens to sit in the working tree.
+[ -n "$(cd "$SRC" && git ls-files -- .)" ] || { echo "no tracked files in $SRC" >&2; exit 1; }
+(cd "$SRC" && git ls-files -z -- . | COPYFILE_DISABLE=1 tar --null -T - -cf -) \
   | (cd "$DEST" && tar -xf -)
 
 echo "Copied payments_agent into space/ ($(find "$DEST" -type f | wc -l | tr -d ' ') files)."
