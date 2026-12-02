@@ -350,3 +350,16 @@ def test_verify_first_actions_show_in_every_format() -> None:
     review_report = dc_replace(report, findings=flagged, actions=actions)
     for out in _outputs(review_report):
         assert "verify first" in out.lower()
+
+
+def test_run_check_reports_its_stages_in_order() -> None:
+    stages: list[str] = []
+    run_check(
+        TARGET, Settings(), demo_client(), demo_plan(), sleep=lambda _: None, stage=stages.append
+    )
+    assert stages == [
+        "Checking leak sites, stored pages and Telegram",
+        "Following up with the agent",
+        "Classifying findings",
+        "Writing the summary",
+    ]

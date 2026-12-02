@@ -58,8 +58,11 @@ def run_check(
     *,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    stage: Callable[[str], None] | None = None,
 ) -> Report:
-    """One check. Raises DarkCrawlAccessError (and writes nothing) when the key is refused."""
+    """One check. Raises DarkCrawlAccessError (and writes nothing) when the key is refused.
+    `stage` is told, in plain words, which step is running (for a progress display)."""
+    say = stage or (lambda _: None)
     executor = ToolExecutor(
         client=client,
         target=target,
@@ -67,7 +70,9 @@ def run_check(
         sleep=sleep,
         monotonic=monotonic,
     )
+    say("Checking leak sites, stored pages and Telegram")
     baseline = run_baseline(executor, baseline_calls(target))
+    say("Following up with the agent")
     run = run_agent(
         plan.researcher, executor, target, settings, monotonic=monotonic, baseline=baseline
     )
@@ -78,12 +83,14 @@ def run_check(
     def time_left() -> float:
         return max(1.0, analysis_end - monotonic())
 
+    say("Classifying findings")
     result = classify(
         signals, target, model=plan.analyst, settings=settings, request_timeout=time_left()
     )
     catalogue = load_catalogue()
     level = RiskLevel.UNKNOWN if cover.unknown else risk_level(result.findings)
     actions = _actions(result.findings, level, catalogue)
+    say("Writing the summary")
     summary, how = write_summary(
         target,
         level,
