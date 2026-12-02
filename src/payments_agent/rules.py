@@ -93,7 +93,7 @@ _NOUNS: tuple[tuple[Category, re.Pattern[str]], ...] = (
     ),
     (
         Category.CUSTOMER_DATA_OFFERED,
-        re.compile(r"\b(?:databases?|db|customers?|customer data|records|rows|leads|kyc)\b"),
+        re.compile(r"\b(?:databases?|db|customers?|customer data|records|rows|leads|kyc|logs)\b"),
     ),
 )
 _OFFER_RE = re.compile(
@@ -265,7 +265,7 @@ _LIST_SEP = r"\s*(?:,|/|\||&|\+|\band\b|\bor\b)\s*"
 _SOURCE_WORDS = (
     r"customers?|customer\s+(?:data|records|list|db|database)|users?|user\s+data|database|db|"
     r"dumps?|logs?|leak(?:ed)?|accounts|records|checkout|staff|employees?|admin|panel|logins?|"
-    r"credentials|kyc|merchants?"
+    r"credentials|kyc|merchants?|data|leads|fullz|emails?"
 )
 
 
@@ -276,9 +276,19 @@ def _clause(text: str, start: int, end: int) -> str:
 
 
 # The brand used as a money-movement service: "PayTM Transfer", "Paytm cashout", "Paytm loads".
+_SERVICE = (
+    r"transfers?|cash\s*-?\s*outs?|top\s*-?\s*ups?|to\s+bank|carding\s+methods?|"
+    r"loading\s+service|exchange\s+service"
+)
+_SOURCE_NOUNS = (
+    r"logs?|database|db|records|accounts|customers?|dumps?|data|leads|fullz|checkout|logins?|"
+    r"emails?"
+)
+# The brand used as a money-movement service ("PayTM Transfer", "Paytm cashout"), but only when
+# the service word ends the phrase: "Paytm transfer logs" names the brand as the data's source.
+_WORD = r"[^\s,;:|.!?]+"  # one word of the same noun phrase: punctuation ends the phrase
 _SERVICE_AFTER_RE = re.compile(
-    r"\s*(?:transfers?|cash\s*-?\s*outs?|loads?|loading|top\s*-?\s*ups?|to\s+bank|"
-    r"carding\s+methods?|methods?|exchange)\b"
+    rf"\s*(?:{_SERVICE})\b(?!(?:\s+{_WORD}){{0,2}}?\s+(?:{_SOURCE_NOUNS})\b)"
 )
 
 
@@ -299,7 +309,10 @@ def _named_as_source(text: str, target: Target) -> bool:
     """The page names the merchant as where the data came from ("Paytm customer database",
     "from ShopWave's checkout", "shopwave.example logins")."""
     for start, end in target.mention_spans(text):
-        if re.match(rf"(?:'s)?\s+(?:{_SOURCE_WORDS})\b", text[end : end + 40]):
+        # an optional service word may sit between: "Paytm transfer logs", "Paytm loads accounts"
+        service = r"(?:\s+(?:transfers?|cash\s*-?\s*outs?|loads?|loading|top\s*-?\s*ups?|"
+        service += rf"exchange|methods?)(?:\s+{_WORD})?)?"
+        if re.match(rf"(?:'s)?{service}\s+(?:{_SOURCE_WORDS})\b", text[end : end + 60]):
             return True
         if re.search(r"\bfrom\s+(?:the\s+)?$", text[max(0, start - 12) : start]):
             return True
