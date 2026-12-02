@@ -3,20 +3,32 @@ and run one live check under the limits. Kept apart from the UI so it can be tes
 
 Rules (all enforced here, on the server):
 - keys come only from the environment and never reach the page, an error message or a log;
-- a live check needs the passcode, a valid domain and a free slot under the daily caps;
+- a live check runs in two steps: a fast `authorize` (passcode, input, caps) that issues a
+  one-use ticket, then the slow `run_ticket`, which runs only for a valid, unused ticket;
 - nothing is stored: reports are rendered in memory and returned;
 - the log holds counts only, never a domain, a brand, an address or an error's text.
 """
 
+import asyncio
 import html
 import logging
 import os
 import secrets
+import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 
-from live_limits import Limiter, client_id
+from live_limits import (
+    MIN_PASSCODE,
+    WRONG_DELAY_S,
+    WRONG_PASSCODE,
+    Limiter,
+    Tickets,
+    client_key,
+    header_shape,
+    passcode_matches,
+)
 from publicsuffixlist import PublicSuffixList
 
 from payments_agent.config import ConfigError, Settings, Target
@@ -34,12 +46,14 @@ NOT_CONFIGURED = "Live checks are not configured on this page."
 KEY_REFUSED = "The DarkCrawl key was refused."
 FAILED = "The check could not finish. Try again later."
 DONE = "Done."
+QUEUED = "Passcode accepted. The live check is queued; it can take a few minutes."
+EXPIRED = "This check has expired or was already used. Run it again."
 FRAME_HEIGHT_PX = 900
 
 _PSL = PublicSuffixList()  # the pinned, bundled snapshot; no network
-_SALT = secrets.token_bytes(16)  # per process: client hashes cannot be linked across restarts
 
 Stage = Callable[[str], None]
+Sleep = Callable[[float], Awaitable[None]]
 
 
 class LiveError(Exception):
@@ -51,8 +65,10 @@ class LiveError(Exception):
 
 
 def live_configured(env: Mapping[str, str]) -> bool:
-    """True only when every secret a live check needs is set (values are never read out)."""
-    return all(env.get(name, "").strip() for name in SECRET_NAMES)
+    """True only when both keys are set and the passcode has at least MIN_PASSCODE characters
+    (values are never read out)."""
+    keys = all(env.get(name, "").strip() for name in SECRET_NAMES)
+    return keys and len(env.get("DEMO_PASSCODE", "").strip()) >= MIN_PASSCODE
 
 
 def redact_secrets(text: str, env: Mapping[str, str] | None = None) -> str:
@@ -126,32 +142,61 @@ def run_live(target: Target, stage: Stage) -> str:
     return frame(page)
 
 
-def handle_live(
+class Identifier:
+    """Turns a request's headers and peer address into a visitor key (or None). Logs the shape
+    of the forwarding header once, as a count only, so it can be confirmed on the host."""
+
+    def __init__(self) -> None:
+        self._salt = secrets.token_bytes(16)  # per process: keys cannot be linked across restarts
+        self._lock = threading.Lock()
+        self._logged = False
+
+    def __call__(self, headers: Mapping[str, str], host: str | None) -> str | None:
+        with self._lock:
+            first, self._logged = not self._logged, True
+        if first:
+            log.info("first request: %s", header_shape(headers))
+        return client_key(headers, host, self._salt)
+
+
+async def authorize(
     domain: str,
     brand: str,
     passcode: str,
-    host: str | None,
+    client: str | None,
     limiter: Limiter,
+    tickets: Tickets[Target],
     *,
-    stage: Stage,
-) -> tuple[str, str]:
-    """(status line, framed report or ""). Order: keys, passcode, input, caps, then the run, so
-    a wrong passcode or a bad domain never spends a run or reaches DarkCrawl."""
-    if not live_configured(os.environ):
-        return NOT_CONFIGURED, ""
-    client = client_id(host, _SALT)
-    refused = limiter.check_passcode(client, passcode)
-    if refused:
+    env: Mapping[str, str] | None = None,
+    sleep: Sleep = asyncio.sleep,
+) -> tuple[str, str | None]:
+    """The fast step: (status line, ticket or None). Order: configuration, passcode, input,
+    caps, so a wrong passcode or a bad domain never spends a run. A wrong passcode waits
+    WRONG_DELAY_S without holding any shared lock, so it never delays anyone else."""
+    source = os.environ if env is None else env
+    if not live_configured(source):
+        return NOT_CONFIGURED, None
+    if not passcode_matches(passcode.strip(), source.get("DEMO_PASSCODE", "").strip()):
+        await sleep(WRONG_DELAY_S)
         log.info("live check refused: passcode")
-        return refused, ""
+        return WRONG_PASSCODE, None
     try:
         target = validate(domain, brand)
     except LiveError as exc:
-        return str(exc), ""
+        return str(exc), None
     full = limiter.take_run(client)
     if full:
         log.info("live check refused: cap")
-        return full, ""
+        return full, None
+    return QUEUED, tickets.issue(target)
+
+
+def run_ticket(ticket: str | None, tickets: Tickets[Target], *, stage: Stage) -> tuple[str, str]:
+    """The slow step: (status line, framed report or ""). Runs only for a valid, unused ticket;
+    the target comes from the ticket, never from the browser."""
+    target = tickets.redeem(ticket)
+    if target is None:
+        return EXPIRED, ""
     started = time.monotonic()
     try:
         page = run_live(target, stage)
@@ -161,9 +206,5 @@ def handle_live(
     except Exception as exc:
         log.warning("live check failed: %s", type(exc).__name__)
         return FAILED, ""
-    log.info(
-        "live check done in %.0fs; live checks today: %d",
-        time.monotonic() - started,
-        limiter.runs_today,
-    )
+    log.info("live check done in %.0fs", time.monotonic() - started)
     return DONE, redact_secrets(page)

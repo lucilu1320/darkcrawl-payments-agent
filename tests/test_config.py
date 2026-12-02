@@ -78,7 +78,7 @@ def test_a_store_on_a_shared_platform_is_only_that_store(domain: str) -> None:
 
 
 def test_a_bare_platform_suffix_is_refused() -> None:
-    with pytest.raises(ConfigError, match="shared"):
+    with pytest.raises(ConfigError, match=r"myshopify\.com is a public suffix, not a site"):
         Target.parse("myshopify.com")
 
 

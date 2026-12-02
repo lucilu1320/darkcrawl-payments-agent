@@ -24,33 +24,53 @@ finds into a short, prioritised list of payment-risk actions, and each action ci
 Results come from DarkCrawl's dark-web data. A listing is a claim, not proof, and "not found" does
 not mean safe.
 
-## Secrets (Space settings, never in files)
+## Secrets and variables (Space settings, never in files)
 
-| Secret | What it is |
-|---|---|
-| `DARKCRAWL_API_KEY` | DarkCrawl API key |
-| `ANTHROPIC_API_KEY` | Anthropic API key for Claude |
-| `DEMO_PASSCODE` | The passcode reviewers type to run a live check |
-| `LIVE_DAILY_CAP` (optional variable) | Live checks allowed per day in all, from 1 to 200 (default 25) |
+| Name | Kind | What it is |
+|---|---|---|
+| `DARKCRAWL_API_KEY` | secret | DarkCrawl API key |
+| `ANTHROPIC_API_KEY` | secret | Anthropic API key for Claude |
+| `DEMO_PASSCODE` | secret | The passcode reviewers type to run a live check: at least 16 characters |
+| `SOURCE_URL` | variable, optional | An https link to the source code; without it the link is hidden |
+| `LIVE_DAILY_CAP` | variable, optional | Live checks allowed per day in all, from 1 to 200 (default 25) |
 
-The live tab is switched off unless all three secrets are set. The demo tab always works.
+Generate the passcode with:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(18))"
+```
+
+The live tab is switched off unless both keys are set and the passcode has at least 16
+characters. The demo tab always works.
 
 ## Limits on live checks
 
 All of these are enforced on the server:
 
-- The passcode is compared in constant time. Five wrong passcodes within an hour lock that
-  visitor out for an hour.
-- Each visitor gets at most 5 live checks a day, and the page allows `LIVE_DAILY_CAP` in all.
-  Only one check runs at a time, and at most 5 more wait in the queue.
-- Each run stops within the agent's own time limits: about 5 minutes of research, then a bounded
-  analysis.
-- Nothing is stored. The report exists only on the page. The log holds counts, not domains,
+- **Two steps.** A fast step checks the passcode, the input and the caps, then issues a one-use
+  ticket that expires after two minutes. Only a valid ticket starts the slow step, the live run.
+  One live run goes at a time. A refused click never waits behind a running check, and the demo
+  keeps working meanwhile.
+- **Passcode.** It is compared in constant time, and a wrong one is answered after 1.5 seconds.
+  The wait holds nothing shared, so it delays no one else. There is no lockout, so other
+  people's wrong guesses can never block a right passcode. The length requirement is what makes
+  guessing hopeless.
+- **Caps.** Each visitor gets at most 5 live checks a day, and the page allows `LIVE_DAILY_CAP`
+  in all. The queue holds up to 50 waiting events, and the page's API is closed (`api_open`
+  off).
+- **Time.** Each run stops within the agent's own time limits: about 5 minutes of research, then
+  a bounded analysis.
+- **Nothing stored.** The report exists only on the page. The log holds counts, not domains,
   brands, addresses or error text. Keys never appear on the page or in the log.
-- Live checks refuse onion addresses, IP addresses, hosting-platform suffixes such as
+- **Input.** Live checks refuse onion addresses, IP addresses, public suffixes such as gov.in or
   myshopify.com, and names that do not end in a known public suffix.
 
-**Known limits.** The counters live in memory, so a restart (a rebuild, or the Space waking from
-sleep) resets them. A visitor is identified by a salted hash of the address the page sees. If the
-hosting proxy hides visitors' addresses, visitors share one identity. The per-visitor limits then
-act as page-wide limits: stricter, never looser.
+**Visitor identity.** A visitor is a salted hash of the rightmost `X-Forwarded-For` entry, which
+is the one the hosting edge adds; entries to its left can be forged. IPv6 addresses are grouped
+by /64. Without that header, the peer address is used unless it is a private address, which
+would be the proxy itself. With no usable identity, only the page-wide daily cap applies:
+visitors are never put into one shared bucket. On the first request, the log records the
+header's shape (a count of entries, no addresses), so this can be confirmed on the host.
+
+**Known limits.** The counters and tickets live in memory, so a restart resets them. A restart
+means a rebuild, or the Space waking from sleep.

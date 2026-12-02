@@ -138,10 +138,7 @@ class Target:
                 raise ConfigError("a brand name is 3 to 40 letters, digits, spaces or .&'-")
         target = cls(domain=host, brands=clean)
         if not target.registrable:
-            raise ConfigError(
-                f"{host} is a shared platform's suffix; give the store's own address, "
-                "such as mystore." + host
-            )
+            raise ConfigError(f"{host} is a public suffix, not a site; enter the site's own domain")
         if len(target.label) < MIN_LABEL and not clean:
             raise ConfigError(
                 f"the name {target.label!r} is too short to search on its own; "

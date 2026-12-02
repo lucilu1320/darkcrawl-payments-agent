@@ -78,7 +78,8 @@ and a live tab that needs a passcode and has daily caps. Its rules and limits ar
 
 ```bash
 uv run --group space python space/app.py   # local run on http://127.0.0.1:7860
-./scripts/build_space.sh                   # copy the package into space/ before uploading
+./scripts/build_space.sh                   # copy the package into space/, drop caches
+hf upload <user>/<space> space . --repo-type space --exclude "**/__pycache__/**" --exclude "**/*.pyc"
 ```
 
 ![The demo tab of the hosted page](docs/space-demo.png)

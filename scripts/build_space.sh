@@ -11,6 +11,10 @@ DEST="$ROOT/space/payments_agent"
 [ -f "$SRC/controls.yaml" ] || { echo "missing $SRC/controls.yaml" >&2; exit 1; }
 [ -d "$SRC/demo_data" ] || { echo "missing $SRC/demo_data" >&2; exit 1; }
 
+# Nothing compiled goes up: drop caches anywhere under space/ (the app's own modules included).
+find "$ROOT/space" -name '__pycache__' -type d -prune -exec rm -rf {} +
+find "$ROOT/space" \( -name '*.pyc' -o -name '.DS_Store' \) -type f -delete
+
 rm -rf "$DEST"
 mkdir -p "$DEST"
 (cd "$SRC" && tar --exclude='__pycache__' --exclude='*.pyc' --exclude='.DS_Store' -cf - .) \

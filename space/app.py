@@ -1,15 +1,22 @@
 """DarkCrawl AI Agent for Payments: the hosted "try it" page (Hugging Face Spaces, Gradio).
 
 Two tabs: an offline demo that needs no keys, and a passcode-gated live check. Every rule
-(passcode, lockout, caps, input checks, secrecy) is enforced on the server in live_service and
-live_limits; this file only lays out the page.
+(passcode, caps, input checks, tickets, secrecy) is enforced on the server in live_service and
+live_limits; this file only lays out the page and wires the events.
+
+A live check is two events. `authorize_live` is fast and not limited: it checks the passcode,
+the input and the caps, and puts a one-use ticket in a State. The State's change starts
+`run_ticketed`, the only slow event, one at a time. A refused click never reaches that queue.
 """
 
 import logging
 import os
+import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
+from typing import Any, Literal
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -17,27 +24,40 @@ if str(HERE) not in sys.path:
 
 import gradio as gr  # noqa: E402
 import live_service  # noqa: E402
-from live_limits import PER_CLIENT_DAILY, Limiter, daily_cap_from_env  # noqa: E402
+from live_limits import PER_CLIENT_DAILY, Limiter, Tickets, daily_cap_from_env  # noqa: E402
 
 from payments_agent.branding import APP_TITLE, DATA_CREDIT  # noqa: E402
+from payments_agent.config import Target  # noqa: E402
 
-REPO_URL = "https://github.com/REPLACE-ME/darkcrawl-payments-agent"  # set before uploading
 SITE_URL = "https://darkcrawl.dev"
-LIVE_QUEUE = 5
+QUEUE_SIZE = 50
+DEMO_KEEP_SECONDS = 3600
+BLACK = "#0a0a0a"
+FONT = ("Inter", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "sans-serif")
 
 LIVE_ENABLED = live_service.live_configured(os.environ)
 DAILY_CAP = daily_cap_from_env(os.environ)
-LIMITER = Limiter(passcode=os.environ.get("DEMO_PASSCODE", ""), daily_cap=DAILY_CAP)
-_DEMO_DIR = Path(tempfile.mkdtemp(prefix="payments-agent-demo-"))  # synthetic report only
+LIMITER = Limiter(daily_cap=DAILY_CAP)
+TICKETS: Tickets[Target] = Tickets()
+IDENTIFY = live_service.Identifier()
+_DEMO_DIR = Path(tempfile.mkdtemp(prefix="payments-agent-demo-"))  # synthetic reports only
 
+
+def source_url(raw: str) -> str | None:
+    """SOURCE_URL when it is an https link; otherwise no link is shown."""
+    value = raw.strip()
+    return value if value.startswith("https://") and " " not in value else None
+
+
+SOURCE = source_url(os.environ.get("SOURCE_URL", ""))
+LINKS = (f"[Source code]({SOURCE}) · " if SOURCE else "") + f"[DarkCrawl]({SITE_URL})"
 INTRO = (
     f"# {APP_TITLE}\n\n"
     "Give it a merchant's domain. The agent searches DarkCrawl's dark-web data (leak sites, "
     "stored onion pages, Telegram channels) with Claude choosing the follow-up searches, then "
     "turns what it finds into a short, prioritised list of payment-risk actions, each citing the "
     "evidence behind it. It is read-only: it never downloads leaked files, never buys anything "
-    "and never shows personal data.\n\n"
-    f"[Source code]({REPO_URL}) · [DarkCrawl]({SITE_URL})"
+    f"and never shows personal data.\n\n{LINKS}"
 )
 DEMO_GUIDE = (
     "The demo checks a made-up merchant, **shopwave.example**, on synthetic data with recorded "
@@ -49,6 +69,19 @@ DEMO_GUIDE = (
 LIVE_NOTICE = (
     "For the Razorpay AI Builders review. Results come from DarkCrawl's dark-web data; "
     "a listing is a claim, not proof; not found is not safe."
+)
+
+THEME = gr.themes.Base(
+    primary_hue="neutral", secondary_hue="neutral", neutral_hue="neutral", font=FONT
+).set(
+    button_primary_background_fill=BLACK,
+    button_primary_background_fill_hover="#262626",
+    button_primary_text_color="#ffffff",
+    button_primary_border_color=BLACK,
+    button_primary_background_fill_dark="#ffffff",
+    button_primary_background_fill_hover_dark="#e5e5e5",
+    button_primary_text_color_dark=BLACK,
+    button_primary_border_color_dark="#ffffff",
 )
 
 
@@ -63,29 +96,44 @@ def live_notice() -> str:
     )
 
 
+def _prune_demo_dirs() -> None:
+    cutoff = time.time() - DEMO_KEEP_SECONDS
+    for old in _DEMO_DIR.iterdir():
+        if old.is_dir() and old.stat().st_mtime < cutoff:
+            shutil.rmtree(old, ignore_errors=True)
+
+
 def run_demo() -> tuple[str, str]:
-    """The demo report in a sandboxed frame, and report.md for download."""
+    """The demo report in a sandboxed frame, and its own report.md for download."""
     page, markdown = live_service.run_demo()
-    md_path = _DEMO_DIR / "report.md"
+    _prune_demo_dirs()
+    md_path = Path(tempfile.mkdtemp(dir=_DEMO_DIR)) / "report.md"
     md_path.write_text(markdown, encoding="utf-8")
     return page, str(md_path)
+
+
+async def authorize_live(
+    domain: str, brand: str, passcode: str, request: gr.Request
+) -> tuple[str, Any]:
+    """The fast step: a status line, and a ticket for the State only when the check may run."""
+    headers = dict(request.headers) if request is not None else {}
+    host = request.client.host if request is not None and request.client is not None else None
+    status, ticket = await live_service.authorize(
+        domain or "", brand or "", passcode or "", IDENTIFY(headers, host), LIMITER, TICKETS
+    )
+    return status, ticket if ticket else gr.skip()
 
 
 _PROGRESS = gr.Progress()  # Gradio fills a Progress default with the caller's progress bar
 
 
-def run_live(
-    domain: str, brand: str, passcode: str, request: gr.Request, progress: gr.Progress = _PROGRESS
-) -> tuple[str, str]:
-    """One live check; every limit is applied inside handle_live."""
-    host = request.client.host if request is not None and request.client is not None else None
+def run_ticketed(ticket: str | None, progress: gr.Progress = _PROGRESS) -> tuple[str, str]:
+    """The slow step, started by a new ticket in the State."""
 
     def stage(text: str) -> None:
         progress(None, desc=text)
 
-    return live_service.handle_live(
-        domain or "", brand or "", passcode or "", host, LIMITER, stage=stage
-    )
+    return live_service.run_ticket(ticket, TICKETS, stage=stage)
 
 
 def _demo_tab() -> None:
@@ -95,39 +143,44 @@ def _demo_tab() -> None:
         report = gr.HTML(label="Report")
         download = gr.File(label="report.md", interactive=False)
         button.click(
-            run_demo, outputs=[report, download], concurrency_limit=2, api_visibility="private"
+            run_demo,
+            outputs=[report, download],
+            concurrency_limit=2,
+            concurrency_id="demo",
+            api_visibility="private",
         )
+
+
+def _textbox(
+    label: str, placeholder: str, kind: Literal["text", "password"] = "text"
+) -> gr.Textbox:
+    box: gr.Textbox = gr.Textbox(
+        label=label, placeholder=placeholder, type=kind, interactive=LIVE_ENABLED, max_lines=1
+    )
+    return box
 
 
 def _live_tab() -> None:
     with gr.Tab("Live check"):
         gr.Markdown(live_notice())
         with gr.Row():
-            domain = gr.Textbox(
-                label="Merchant domain",
-                placeholder="Enter the merchant's domain",
-                interactive=LIVE_ENABLED,
-                max_lines=1,
-            )
-            brand = gr.Textbox(
-                label="Brand names (optional, comma-separated)",
-                placeholder="Enter the brand names",
-                interactive=LIVE_ENABLED,
-                max_lines=1,
-            )
-            passcode = gr.Textbox(
-                label="Passcode",
-                type="password",
-                placeholder="Enter the passcode",
-                interactive=LIVE_ENABLED,
-                max_lines=1,
-            )
+            domain = _textbox("Merchant domain", "Enter the merchant's domain")
+            brand = _textbox("Brand names (optional, comma-separated)", "Enter the brand names")
+            passcode = _textbox("Passcode", "Enter the passcode", "password")
         button = gr.Button("Run the live check", variant="primary", interactive=LIVE_ENABLED)
         status = gr.Markdown()
         report = gr.HTML(label="Report")
+        ticket = gr.State(None)
         button.click(
-            run_live,
+            authorize_live,
             inputs=[domain, brand, passcode],
+            outputs=[status, ticket],
+            concurrency_limit=None,
+            api_visibility="private",
+        )
+        ticket.change(
+            run_ticketed,
+            inputs=[ticket],
             outputs=[status, report],
             concurrency_limit=1,
             concurrency_id="live",
@@ -141,7 +194,7 @@ def build() -> gr.Blocks:
         _demo_tab()
         _live_tab()
         gr.Markdown(f"{DATA_CREDIT}.")
-    page.queue(max_size=LIVE_QUEUE, default_concurrency_limit=1)
+    page.queue(max_size=QUEUE_SIZE, default_concurrency_limit=1, api_open=False)
     blocks: gr.Blocks = page
     return blocks
 
@@ -158,4 +211,4 @@ demo = build()
 
 if __name__ == "__main__":
     configure_logging()
-    demo.launch()
+    demo.launch(theme=THEME)
