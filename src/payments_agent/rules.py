@@ -245,6 +245,63 @@ def describe(signal: Signal, category: Category, target: Target) -> str:
     return f"The text matches the search words but is not about {name}."
 
 
+# A payment brand is often named only as a way to pay a card shop ("we accept Paytm and BTC").
+# Such a mention does not make the page an offer of the brand's own data.
+_RAILS = (
+    r"btc|bitcoin|usdt|tether|eth|ethereum|xmr|monero|ltc|litecoin|crypto|upi|paypal|paytm|"
+    r"razorpay|phonepe|gpay|google pay|skrill|perfect money|western union|payoneer|cash ?app|"
+    r"zelle|venmo|wise|neteller|webmoney"
+)
+_PAY_CONTEXT_RE = re.compile(
+    r"\b(?:accept(?:s|ed|ing)?|pay(?:ment)?s?\s+(?:with|via|by|through|using)|"
+    r"paid\s+(?:via|with|by|through)|payment\s+methods?|deposits?\s+(?:via|with|by|through)|"
+    r"withdraw(?:al|als)?\s+(?:to|via|with)|top.?up\s+(?:via|with|by)|we\s+take|"
+    r"send\s+(?:via|with|through)|transfer\s+(?:via|with|through))\b"
+)
+_LIST_SEP = r"\s*(?:,|/|\||&|\+|\band\b|\bor\b)\s*"
+_SOURCE_WORDS = (
+    r"customers?|customer\s+(?:data|records|list|db|database)|users?|user\s+data|database|db|"
+    r"dumps?|logs?|leak(?:ed)?|accounts|records|checkout|staff|employees?|admin|panel|logins?|"
+    r"credentials|kyc|merchants?"
+)
+
+
+def _clause(text: str, start: int, end: int) -> str:
+    left = max(text.rfind(c, 0, start) for c in ".!?;\n") + 1
+    rights = [i for i in (text.find(c, end) for c in ".!?;\n") if i != -1]
+    return text[left : min(rights) if rights else len(text)]
+
+
+def _as_payment_rail(text: str, start: int, end: int) -> bool:
+    """The mention at [start, end) names the brand as a way to pay: a payment phrase in the same
+    clause, or the brand in a list next to other payment rails ("BTC / Paytm / PayPal")."""
+    if _PAY_CONTEXT_RE.search(_clause(text, start, end)):
+        return True
+    before = re.search(rf"(?:{_RAILS}){_LIST_SEP}$", text[max(0, start - 30) : start])
+    after = re.match(rf"{_LIST_SEP}(?:{_RAILS})\b", text[end : end + 30])
+    return before is not None or after is not None
+
+
+def _named_as_source(text: str, target: Target) -> bool:
+    """The page names the merchant as where the data came from ("Paytm customer database",
+    "from ShopWave's checkout", "shopwave.example logins")."""
+    for start, end in target.mention_spans(text):
+        if re.match(rf"(?:'s)?\s+(?:{_SOURCE_WORDS})\b", text[end : end + 40]):
+            return True
+        if re.search(r"\bfrom\s+(?:the\s+)?$", text[max(0, start - 12) : start]):
+            return True
+    return False
+
+
+def payment_rail_only(text: str, target: Target) -> bool:
+    """Every mention of the merchant names it only as a way to pay, and nothing names it as the
+    source of the data. Then the rules do not floor an offer class: the model's reading stands."""
+    spans = target.mention_spans(text)
+    if not spans or _named_as_source(text, target):
+        return False
+    return all(_as_payment_rail(text, s, e) for s, e in spans)
+
+
 def _decide(signal: Signal, text: str, target: Target) -> tuple[Category, Confidence, bool]:
     if signal.kind == "leak_listing":
         # Confidence from the API's structured match only (set by tools.py), never free text.
@@ -252,6 +309,9 @@ def _decide(signal: Signal, text: str, target: Target) -> tuple[Category, Confid
         return Category.RANSOMWARE_LISTING, Confidence.HIGH if strong else Confidence.MEDIUM, True
     if not target.mentions(text):
         return Category.NOISE, Confidence.LOW, False
+    if payment_rail_only(text, target):
+        # "we accept Paytm and BTC" on a card shop: the brand is how to pay, not the source.
+        return Category.CHATTER, Confidence.LOW, False
     found = [category for category, noun in _NOUNS if noun.search(text)]
     near = [c for c in found if _offer_near(text, _noun(c) or re.compile("$^"))]
     # The merchant named next to a category noun with an offer word near it is an offer class:

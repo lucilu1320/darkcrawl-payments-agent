@@ -125,7 +125,13 @@ def render_html(report: Report) -> str:
     relevant = (
         _findings(report.relevant) if report.relevant else "<p class='muted'>Nothing relevant.</p>"
     )
-    context = "".join(f"<li>{_e(x)}</li>" for x in report.context) or "<li>None.</li>"
+    items = "".join(f"<li>{_e(x)}</li>" for x in report.context)
+    context = (
+        f"<h2>Leak-site context</h2>\n<ul>{items}</ul>\n"
+        f"<blockquote>{_e(LEAK_GUIDANCE)}</blockquote>"
+        if report.context
+        else ""
+    )
     title = f"{APP_TITLE}: {report.merchant_name}"
     partial = f"<p class='partial'>{_e(coverage_text(report))}</p>" if report.checks_failed else ""
     return f"""<!doctype html>
@@ -148,9 +154,7 @@ def render_html(report: Report) -> str:
 <h2>Findings</h2>
 {relevant}
 {noise}
-<h2>Leak-site context</h2>
-<ul>{context}</ul>
-<blockquote>{_e(LEAK_GUIDANCE)}</blockquote>
+{context}
 <h2>How this report was made</h2>
 {_how(report)}
 <footer>{_e(DATA_CREDIT)}. Sources are DarkCrawl capture ids, onion hosts and

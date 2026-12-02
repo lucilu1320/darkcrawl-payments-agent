@@ -234,14 +234,15 @@ def render_markdown(report: Report) -> str:
     ]
     if report.noise:
         lines += ["### Set aside as noise", "", *_findings_md(report.noise)]
-    lines += [
-        "## Leak-site context",
-        "",
-        *(f"- {x}" for x in report.context or ("None.",)),
-        "",
-        f"> {LEAK_GUIDANCE}",
-        "",
-    ]
+    if report.context:  # shown only when there is leak-site context to show
+        lines += [
+            "## Leak-site context",
+            "",
+            *(f"- {x}" for x in report.context),
+            "",
+            f"> {LEAK_GUIDANCE}",
+            "",
+        ]
     lines += [
         "## How this report was made",
         "",

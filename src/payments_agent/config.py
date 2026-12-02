@@ -170,6 +170,11 @@ class Target:
         lower = text.lower()
         return any(_term_re(term).search(lower) for term in self.terms)
 
+    def mention_spans(self, text: str) -> list[tuple[int, int]]:
+        """Where the merchant's terms appear as whole words (positions in lower-cased text)."""
+        lower = text.lower()
+        return sorted({m.span() for term in self.terms for m in _term_re(term).finditer(lower)})
+
     def owns(self, host: str) -> bool:
         """The merchant's own domain or one of its subdomains (never another store on the
         same shared platform)."""
