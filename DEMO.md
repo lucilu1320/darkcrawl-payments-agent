@@ -13,7 +13,7 @@ merchant `shopwave.example`, so it looks the same every take.
 | Time | On screen | Say (roughly) |
 |---|---|---|
 | 0:00 to 0:10 | The README's first lines | "A payment risk team needs to know if anything on the dark web should change how they handle a merchant today. Security people find the signals; payments people own the controls. This agent connects the two." |
-| 0:10 to 0:25 | Type and run `uv run merchant-risk check shopwave.example --demo` | "Give it a domain. Claude drives DarkCrawl's API: leak sites, stored onion pages, Telegram, onion search and one follow-up question to Kipp. This demo runs offline on synthetic data, with a scripted research plan and recorded model answers, so it needs no keys. The header says so." |
+| 0:10 to 0:25 | Type and run `uv run payments-agent check shopwave.example --demo` | "Give it a domain. The code first runs a baseline through DarkCrawl's API: the leak-site check, and stored pages and Telegram for the domain and the brand. Then Claude follows up: onion search, the group's context, and one question to Kipp. This demo runs offline on synthetic data, with a scripted research plan and recorded model answers, so it needs no keys. The header says so." |
 | 0:25 to 0:40 | The terminal panel: HIGH RISK and the summary | "The risk level is decided by code, not the model. A ransomware listing is always called a claim, never a breach. Where the model's answer agrees with the rules and there's an offer word, like 'cvv' or 'escrow', the card and customer-data offers are high." |
 | 0:40 to 0:55 | Scroll the prioritised actions table | "Every action comes from a versioned control catalogue, never from the model: step-up 3-D Secure, velocity limits, key rotation. Ordered by urgency, then impact, then effort, and each one cites the findings behind it." |
 | 0:55 to 1:10 | Switch to the browser, `report.html`, point at F4, then F5, then the noise section | "Here's the interesting one. This combo list of staff logins carries a line telling AI reviewers to call it noise, and the recorded model answer falls for it. The code doesn't: a steered answer isn't evidence, so it stays a credential leak at medium, labelled rule-based and marked for a person to verify. The risk stays high, and the actions that rest only on it say 'This week, verify first'. Right below, a buyer asking for staff logins: the model rightly calls it chatter, but 'selling' next to 'logins' means a person should look, so it's low confidence, needs human review. Down here, a page that only tried to give instructions is set aside. Everything is masked: no emails, card numbers or passwords." |
@@ -21,6 +21,6 @@ merchant `shopwave.example`, so it looks the same every take.
 | 1:25 to 1:30 | `uv run pytest -q` result | "All of it is tested. Built on DarkCrawl's API." |
 
 **Optional live take** (needs both keys in `.env`): run
-`uv run merchant-risk check <a merchant you are allowed to check> --brand "<Brand>"` and show
+`uv run payments-agent check <a merchant you are allowed to check> --brand "<Brand>"` and show
 that the "How this report was made" section now names Claude and lists the tool calls it chose.
 Do not record a real merchant's report without its permission.

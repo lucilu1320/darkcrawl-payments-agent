@@ -1,8 +1,8 @@
-# Merchant Risk Agent: ShopWave (shopwave.example)
+# DarkCrawl AI Agent for Payments: ShopWave (shopwave.example)
 
 Generated 2026-12-01 09:00 UTC · Mode: demo: synthetic data, recorded model answers, no live calls · Control catalogue 2026-12-02.1
 
-## Risk level: HIGH
+## Risk: HIGH RISK
 
 Driven by a ransomware group's leak-site claim, customer records offered, card data offered for sale, logins at the domain in circulation, fake checkout or login pages and talk without a concrete offer.
 
@@ -88,11 +88,13 @@ Why each action:
 
 ## How this report was made
 
-- Research: scripted research plan standing in for Claude (demo); 8 tool call(s); stopped: finished.
+- Baseline (run by code before the model): 5 call(s).
   - `check_leak_sites(min_confidence="medium", query="shopwave.example")`
   - `search_stored_pages(query="shopwave.example", source="pages")`
-  - `search_stored_pages(query="shopwave.example", source="telegram")`
   - `search_stored_pages(query="shopwave", source="pages")`
+  - `search_stored_pages(query="shopwave.example", source="telegram")`
+  - `search_stored_pages(query="shopwave", source="telegram")`
+- Research: scripted research plan standing in for Claude (demo); 4 further tool call(s); stopped: finished.
   - `search_onion_index(query="shopwave checkout phishing")`
   - `leak_site_context(kind="countdowns")`
   - `leak_site_context(kind="recent")`

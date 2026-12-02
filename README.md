@@ -1,14 +1,14 @@
-# Merchant Risk Agent
+# DarkCrawl AI Agent for Payments
 
 **Dark-web signals in, prioritised payment controls out.**
 
-Give it a merchant's domain. An agent built on Claude searches the dark web through
+Give it a merchant's domain. The payments agent, built on Claude, searches the dark web through
 [DarkCrawl's API](https://darkcrawl.dev), sorts what it finds into a small fixed set of risk
 classes, and turns them into a short, ordered list of payment controls, each one tied to the
 evidence behind it.
 
 ```bash
-uv run merchant-risk check shopwave.example --demo
+uv run payments-agent check shopwave.example --demo
 ```
 
 ![The HTML report for the synthetic demo merchant](docs/report-screenshot.png)
@@ -46,27 +46,27 @@ You need [uv](https://docs.astral.sh/uv/) and Python 3.13.
 
 ```bash
 uv sync
-uv run merchant-risk check shopwave.example --demo           # prints the report
-uv run merchant-risk check shopwave.example --demo --out out # writes out/report.md and out/report.html
+uv run payments-agent check shopwave.example --demo           # prints the report
+uv run payments-agent check shopwave.example --demo --out out # writes out/report.md and out/report.html
 ```
 
 **Live**, against DarkCrawl's hosted API and Claude:
 
 ```bash
 cp .env.example .env      # then fill in the two keys; .env is git-ignored
-uv run merchant-risk check yourmerchant.com --brand "Your Brand"
+uv run payments-agent check yourmerchant.com --brand "Your Brand"
 ```
 
 | Setting | Default | What it does |
 |---|---|---|
 | `DARKCRAWL_API_KEY` | required (live) | A DarkCrawl company key (`dc_...`), sent as a Bearer token |
 | `ANTHROPIC_API_KEY` | required (live) | Used by the Anthropic Python SDK |
-| `MERCHANT_RISK_MODEL` | `claude-sonnet-5-5` | The Claude model |
-| `MERCHANT_RISK_EFFORT` | `medium` | `low`, `medium` or `high` |
-| `MERCHANT_RISK_MAX_TOOL_CALLS` | `12` | Hard cap on DarkCrawl calls per run (1 to 30) |
-| `MERCHANT_RISK_MAX_SECONDS` | `300` | Hard time limit for the research step (30 to 1800): every model call, DarkCrawl call and Kipp poll is cut to the time left |
-| `MERCHANT_RISK_FALLBACK` | `auto` | Server-side refusal fallback: `auto` (on for models that take it, such as the default), `on` or `off` |
-| `MERCHANT_RISK_THINKING` | `auto` | Adaptive thinking: `auto` (on for models that take it, such as the default), `on` or `off` |
+| `PAYMENTS_AGENT_MODEL` | `claude-sonnet-5-5` | The Claude model |
+| `PAYMENTS_AGENT_EFFORT` | `medium` | `low`, `medium` or `high` |
+| `PAYMENTS_AGENT_MAX_TOOL_CALLS` | `24` | Hard cap on DarkCrawl calls per run, the code's baseline calls included (1 to 40); the default leaves the model at least 8 |
+| `PAYMENTS_AGENT_MAX_SECONDS` | `300` | Hard time limit for the research step (30 to 1800): every model call, DarkCrawl call and Kipp poll is cut to the time left |
+| `PAYMENTS_AGENT_FALLBACK` | `auto` | Server-side refusal fallback: `auto` (on for models that take it, such as the default), `on` or `off` |
+| `PAYMENTS_AGENT_THINKING` | `auto` | Adaptive thinking: `auto` (on for models that take it, such as the default), `on` or `off` |
 | `DARKCRAWL_BASE_URL` | `https://api.darkcrawl.dev` | HTTPS only (HTTP only for localhost) |
 
 Keys are read from the environment or `.env`, never printed, never written to a report. A missing
@@ -76,8 +76,9 @@ key is reported by name only.
 
 ```mermaid
 flowchart LR
-    U["merchant domain<br/>+ brand names"] --> A
-    subgraph A["1 · Research (Claude, tool use)"]
+    U["merchant domain<br/>+ brand names"] --> B["0 · Baseline (code)<br/>leak check · stored pages<br/>· Telegram, for the domain<br/>and every brand"]
+    B -->|results + calls used| A
+    subgraph A["1 · Research follow-ups (Claude, tool use)"]
       direction TB
       M["Claude decides<br/>what to call next"] -->|tool call| G["guards: names the merchant?<br/>no personal data? under the caps?"]
       G --> D["DarkCrawl API<br/>leak library · stored search<br/>onion search · Kipp"]
@@ -94,10 +95,12 @@ flowchart LR
 
 | Step | Who decides | File |
 |---|---|---|
-| Research: which DarkCrawl call next, and when to stop | Claude, inside hard limits | `agent.py`, `tools.py`, `darkcrawl.py` |
+| Baseline: the leak-site check and stored-page and Telegram searches for the domain and every brand | Code, always, before the model | `baseline.py` |
+| Research follow-ups: which DarkCrawl call next, and when to stop | Claude, inside hard limits | `agent.py`, `tools.py`, `darkcrawl.py` |
+| Coverage: which checks worked; a refused key stops the run | Code only | `coverage.py`, `darkcrawl.py` |
 | Classify each signal into 7 classes | Claude (JSON schema), checked and backfilled by code | `classify.py`, `rules.py` |
 | Map classes to payment controls | Code only, from a versioned catalogue | `controls.yaml`, `controls.py` |
-| Risk level (none / low / elevated / high) | Code only | `risk.py` |
+| Risk level (unknown / none / low / elevated / high) | Code only | `risk.py`, `pipeline.py` |
 | One-paragraph summary | Claude, from the structured findings only | `summary.py` |
 | Report | Code, every output passes the privacy gate | `report.py`, `report_html.py`, `report_terminal.py` |
 
@@ -129,8 +132,11 @@ source) or `fetched` (when DarkCrawl stored its copy).
    bought. These are enforced in code and tested. One part can only be asked of the model, and the
    report says so: not writing personal names or street addresses, which no pattern catches.
 3. **Data access next, narrow and typed.** Five tools over eight DarkCrawl routes, with strict
-   schemas, a hard cap on calls and time, and one bounded retry. Every query must name the
-   merchant as a whole word, so
+   schemas, a hard cap on calls and time, and one bounded retry. Coverage does not depend on
+   the model remembering: code first runs a baseline (the leak-site check for the domain, and
+   stored-page and Telegram searches for the domain and every brand), and the model follows up.
+   A refused key stops the run instead of producing an empty report, and a check that failed is
+   named in the report. Every query must name the merchant as a whole word, so
    neither the model nor an injected page can turn the agent into a search over other people.
    All dark-web text comes back masked, cut to 400 characters and framed as untrusted data whose
    delimiters it cannot fake.
@@ -204,6 +210,10 @@ source) or `fetched` (when DarkCrawl stored its copy).
 | Personal data in the output | `privacy.scrub` on every free-text field (emails, cards with any separator, CVVs, passwords in `key: value`, `password X`, `password - X`, `X is the password`, `login user / X` and `creds user/X` forms, IBANs, phone and ID numbers, secret tokens), which refuses to write a report still matching one | Property tests over those forms, including a model that copies untrusted text into every field |
 | Naming other victims | Recent and countdown listings reduced to counts per group; the leak check sends only the merchant's own names, exactly; a listing is kept only when its website's registrable host (by the Public Suffix List, so another store on the same platform is someone else), a high-confidence domain match for a query that is exactly the merchant's domain, or its exact name ties it to the merchant; a name-only match needs human review; a listing seen by several calls keeps the strongest tie (website > domain > name), whatever their order; a victim string with user info (`x@domain`) is never taken as a host; other companies' domains removed from all text | `test_a_loosely_matching_other_company_never_reaches_the_report` |
 | Personal names, street addresses | Not enforceable by pattern: the model is told not to write them, and rule descriptions are fixed templates | (instruction only, stated in every report) |
+| A refused key or account read as "nothing found" | A 401, 402 or account-level 403 from DarkCrawl stops the run: the CLI exits with code 3, says which, and writes no report | `test_an_access_error_stops_the_run`, `test_the_cli_exits_non_zero_and_writes_nothing_on_a_refused_key` |
+| Failed checks read as "nothing found" | Every DarkCrawl call is recorded; if none worked, or the leak-site check never did, the risk is **unknown** ("INCOMPLETE — CHECK FAILED"), never none; otherwise the report says "Partial: N of M checks failed" and names them | `test_when_every_check_fails_the_risk_is_unknown`, `test_when_the_leak_check_fails_the_risk_is_unknown_even_with_findings`, `test_a_partial_run_says_which_checks_failed` |
+| A reassuring summary with nothing behind it | With no findings, the summary is a fixed template ("Not found is not safe"), the label is "NO FINDINGS", and the standing brand watch is the action; a model summary that says "no risk" or "no steps needed" is refused when coverage is partial | `test_no_findings_use_a_fixed_summary_and_a_standing_watch`, `test_a_reassuring_summary_is_rejected_when_coverage_is_partial` |
+| The model forgetting the brand | The baseline searches the domain and every brand (and the bare name) in code, before the model; its calls are listed separately | `test_the_baseline_runs_even_when_the_model_does_nothing` |
 | Runaway agent | Caps on tool calls and turns; a hard time limit cuts every model call, DarkCrawl call and Kipp poll to the time left, and a Kipp job still running is cancelled | `test_tools_stop_running_once_the_deadline_passes_mid_turn`, `test_kipp_polling_stops_at_the_deadline_and_cancels_the_job` |
 | Model refusal, overload or bad output | Retryable errors (429, 5xx, 529, connection) retried up to twice while time allows; server-side refusal fallback; schema checks; if a call still fails, the signals gathered so far are kept and classified by the rules, with a note | `test_one_overloaded_answer_is_retried_and_the_run_is_normal`, `test_a_failed_model_call_falls_back_to_rules` |
 
@@ -211,34 +221,43 @@ Risk level rule (`risk.py`): **high** when card data, logins or customer data ar
 high or medium confidence (Claude agreed and an offer word is near, or an injected page carries
 a real offer), or when a ransomware group lists the merchant and the listing is tied to it by
 its website or a domain match; **elevated** for a low-confidence offer or a name-only listing
-(both need human review), or brand impersonation; **low** for chatter only; **none** otherwise.
+(both need human review), or brand impersonation; **low** for chatter only; **none** (shown as
+"NO FINDINGS") when nothing relevant was found; **unknown** (shown as "INCOMPLETE — CHECK
+FAILED") when no check worked or the leak-site check never did, whatever else was found.
 
 ## Claude usage
 
 Anthropic Python SDK, Messages API with tool use:
 
 - A manual tool-use loop, so the loop itself owns the hard limits (tool calls, turns, time).
+- The code's baseline calls reach Claude as its own earlier tool calls: one assistant turn of
+  `tool_use` blocks and one user turn of matching `tool_result` blocks, framed as untrusted data
+  exactly like the calls Claude makes. Dark-web text never sits inside the operator's message,
+  which holds only the domain and brand names.
 - Strict tool schemas (`strict: true`, closed objects), `thinking: {"type": "adaptive"}` at a set
-  effort for models that take it (switchable with `MERCHANT_RISK_THINKING`), and prompt
+  effort for models that take it (switchable with `PAYMENTS_AGENT_THINKING`), and prompt
   caching across the loop's turns.
 - Structured output (`output_config.format` with a JSON schema) for classification.
 - Server-side refusal fallback (`fallbacks: "default"`) for models that take it, switchable with
-  `MERCHANT_RISK_FALLBACK`; every `stop_reason` handled.
+  `PAYMENTS_AGENT_FALLBACK`; every `stop_reason` handled.
 - Retryable errors (429, 5xx including 529 overloaded, connection errors and timeouts) are
   retried up to twice with backoff and jitter, only while enough time is left. Any other error,
   or one that keeps failing, ends that step cleanly: research keeps what it gathered, and
   classification and the summary fall back to the rules and the template, with a note.
 - Each call's timeout is cut to the time left (`with_options(timeout=...)`); a call cut by the
   time limit stops the research as `time_limit`.
-- Default model `claude-sonnet-5-5`, changeable with `MERCHANT_RISK_MODEL`.
+- Default model `claude-sonnet-5-5`, changeable with `PAYMENTS_AGENT_MODEL`.
 
 ## What the demo shows
 
 The demo needs no keys and writes the same bytes every run. Two things stand in for Claude, and
 the report's header says so ("demo: synthetic data, recorded model answers, no live calls"):
 
-- a **scripted research plan** (`demo_data/research_plan.json`) makes the tool calls Claude
-  would make, through the real loop, guards and DarkCrawl client (on recorded responses);
+- the code's **baseline** runs as in live mode (the leak-site check, and stored-page and
+  Telegram searches for `shopwave.example` and `shopwave`);
+- a **scripted research plan** (`demo_data/research_plan.json`) makes the follow-up calls Claude
+  would make (onion index, leak-site context, Kipp), through the real loop, guards and DarkCrawl
+  client (on recorded responses);
 - **recorded model answers** (`demo_data/demo_model.json`), written by hand the way Claude would
   answer for these synthetic pages, are replayed by `ReplayModel` through the same `create()`
   call as live Claude. Classification, the floor, the confidence rules, the risk rule and the
@@ -326,11 +345,14 @@ checks and fallbacks, merchant matching, and the rendered reports.
 ## Project layout
 
 ```
-src/merchant_risk/
-  cli.py            merchant-risk check <domain> [--brand ...] [--demo] [--out DIR]
-  agent.py          research loop with hard limits
+src/payments_agent/
+  cli.py            payments-agent check <domain> [--brand ...] [--demo] [--out DIR]
+  baseline.py       the research pass the code always runs first
+  agent.py          research follow-ups with hard limits
+  coverage.py       which checks worked; unknown risk when the deciding ones did not
   tools.py          agent tool definitions, guards, untrusted framing
-  darkcrawl.py      typed DarkCrawl client
+  darkcrawl.py      typed DarkCrawl client; a refused key stops the run
+  kipp.py           one follow-up question to Kipp, bounded and cancellable
   classify.py       model classification, checked by code
   rules.py          deterministic classifier (the floor and the fallback)
   controls.yaml     versioned payment-control catalogue
