@@ -175,3 +175,25 @@ def test_a_model_call_cut_by_the_deadline_stops_as_time_limit() -> None:
     model = FakeModel(ModelError("the Anthropic API did not answer in time", timed_out=True))
     run = run_agent(model, executor, TARGET, settings)
     assert run.stop == "time_limit"
+
+
+def test_baseline_results_reach_the_model_only_as_framed_tool_results() -> None:
+    from payments_agent.baseline import baseline_calls, run_baseline
+
+    executor, settings, _ = _setup()
+    calls = baseline_calls(TARGET)
+    baseline = run_baseline(executor, calls)
+    model = FakeModel(message("end_turn", text("Done.")))
+    run_agent(model, executor, TARGET, settings, baseline=baseline)
+    first, assistant, results = model.requests[0]["messages"][:3]
+    assert first["role"] == "user" and isinstance(first["content"], str)
+    assert "<untrusted_data" not in first["content"] and "Baseline" not in first["content"]
+    assert assistant["role"] == "assistant"
+    uses = assistant["content"]
+    assert [b["type"] for b in uses] == ["tool_use"] * len(calls)
+    assert [b["name"] for b in uses] == [name for name, _ in calls]
+    assert results["role"] == "user"
+    assert [r["type"] for r in results["content"]] == ["tool_result"] * len(calls)
+    assert [r["tool_use_id"] for r in results["content"]] == [b["id"] for b in uses]
+    framed = [r["content"] for r in results["content"] if "<untrusted_data id=" in r["content"]]
+    assert framed, "dark-web text must arrive framed inside tool results"

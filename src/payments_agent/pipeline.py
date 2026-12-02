@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from payments_agent.agent import run_agent
-from payments_agent.baseline import baseline_calls, run_baseline
+from payments_agent.baseline import baseline_calls, describe_call, run_baseline
 from payments_agent.classify import classify
 from payments_agent.config import ANALYSIS_SECONDS, Settings, Target
 from payments_agent.controls import Catalogue, load_catalogue, plan_actions
@@ -67,16 +67,9 @@ def run_check(
         sleep=sleep,
         monotonic=monotonic,
     )
-    base = baseline_calls(target)
-    baseline_log, baseline_text = run_baseline(executor, base)
+    baseline = run_baseline(executor, baseline_calls(target))
     run = run_agent(
-        plan.researcher,
-        executor,
-        target,
-        settings,
-        monotonic=monotonic,
-        already_used=len(base),
-        baseline_results=baseline_text,
+        plan.researcher, executor, target, settings, monotonic=monotonic, baseline=baseline
     )
     cover = coverage(executor.checks)
     signals = executor.store.signals
@@ -117,7 +110,7 @@ def run_check(
         tool_calls=tuple(run.calls),
         stop_reason=run.stop,
         notes=tuple([*run.notes, *result.notes, *dropped]),
-        baseline_calls=baseline_log,
+        baseline_calls=tuple(describe_call(b.name, b.raw) for b in baseline),
         checks_total=cover.total,
         checks_failed=cover.failed,
     )

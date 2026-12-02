@@ -7,10 +7,11 @@ bare name (when it has at least five letters). The model then follows up within 
 """
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from payments_agent.config import RUN_TOGETHER_MIN, Target
-from payments_agent.tools import ToolExecutor
+from payments_agent.tools import ToolExecutor, ToolOutcome
 
 Call = tuple[str, dict[str, Any]]
 
@@ -33,14 +34,40 @@ def baseline_calls(target: Target) -> list[Call]:
     return calls
 
 
-def run_baseline(executor: ToolExecutor, calls: list[Call]) -> tuple[tuple[str, ...], str]:
-    """Run the calls in order. Returns the run log and the results, as the model will see them
-    in its opening message (untrusted text stays framed exactly as in a tool result)."""
-    log: list[str] = []
-    results: list[str] = []
-    for name, raw in calls:
-        outcome = executor.run(name, raw)
-        log.append(describe_call(name, raw))
-        status = "failed" if outcome.is_error else "done"
-        results.append(f"[{describe_call(name, raw)}: {status}]\n{outcome.text}")
-    return tuple(log), "\n\n".join(results)
+@dataclass(frozen=True)
+class BaselineResult:
+    """One baseline call and what came back, as the model will see it: a tool result."""
+
+    tool_use_id: str
+    name: str
+    raw: dict[str, Any]
+    outcome: ToolOutcome
+
+
+def run_baseline(executor: ToolExecutor, calls: list[Call]) -> tuple[BaselineResult, ...]:
+    """Run the calls in order, before the model. A refused key raises and stops the run."""
+    return tuple(
+        BaselineResult(f"toolu_baseline_{i:02d}", name, raw, executor.run(name, raw))
+        for i, (name, raw) in enumerate(calls, start=1)
+    )
+
+
+def baseline_turns(results: tuple[BaselineResult, ...]) -> list[dict[str, Any]]:
+    """The baseline as the model sees it: an assistant turn with one tool_use per call, then a
+    user turn with the matching tool_results, framed exactly like the model's own calls. So
+    dark-web text never sits inside the operator's message."""
+    if not results:
+        return []
+    uses = [
+        {"type": "tool_use", "id": r.tool_use_id, "name": r.name, "input": r.raw} for r in results
+    ]
+    outcomes = [
+        {
+            "type": "tool_result",
+            "tool_use_id": r.tool_use_id,
+            "content": r.outcome.text,
+            "is_error": r.outcome.is_error,
+        }
+        for r in results
+    ]
+    return [{"role": "assistant", "content": uses}, {"role": "user", "content": outcomes}]

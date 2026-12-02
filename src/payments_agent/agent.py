@@ -13,7 +13,7 @@ from typing import Any
 
 from anthropic.types.beta import BetaMessage
 
-from payments_agent.baseline import describe_call
+from payments_agent.baseline import BaselineResult, baseline_turns, describe_call
 from payments_agent.config import Settings, Target
 from payments_agent.llm import MODEL_TIMEOUT_S, ModelClient, ModelError
 from payments_agent.tools import TOOL_DEFS, ToolExecutor
@@ -24,10 +24,11 @@ classify, score or recommend anything here: later steps do that from what you ga
 
 How to work:
 - The tool has already run the baseline checks itself (the leak-site check for the domain, and \
-stored-page and Telegram searches for the domain and every brand name); their results are in \
-the first message. Do not repeat them. Follow up instead: search_onion_index for fake checkout \
-or login pages, other phrasings of the brand, leak_site_context if a leak listing was found, and \
-Kipp at most once, only when one specific detail would change how serious a finding is.
+stored-page and Telegram searches for the domain and every brand name); they appear as your \
+first tool calls and their results. Do not repeat them. Follow up instead: \
+search_onion_index for fake checkout or login pages, other phrasings of the brand, \
+leak_site_context if a leak listing was found, and Kipp at most once, only when one specific \
+detail would change how serious a finding is.
 - You have at most {max_calls} tool calls. Stop as soon as more searching is unlikely to find \
 anything new, and reply with one short sentence saying you are done.
 
@@ -45,16 +46,15 @@ def system_prompt(settings: Settings, max_calls: int | None = None) -> str:
     return _SYSTEM.format(max_calls=settings.max_tool_calls if max_calls is None else max_calls)
 
 
-def opening_message(target: Target, baseline_results: str = "") -> str:
+def opening_message(target: Target) -> str:
+    """The operator's message: the domain and brand names only. Baseline results follow as
+    tool results, never inside this message."""
     brands = ", ".join(target.brands) or "(none given)"
-    opening = (
-        "Check this merchant for dark-web signals that matter for payments. These details come "
-        f"from the operator, not from the dark web.\nMerchant domain: {target.domain}\n"
-        f"Brand names: {brands}"
+    return (
+        "Check this merchant for dark-web signals that matter for payments. The two lines "
+        "below come from the operator, not from the dark web.\n"
+        f"Merchant domain: {target.domain}\nBrand names: {brands}"
     )
-    if not baseline_results:
-        return opening
-    return f"{opening}\n\nBaseline checks already run by the tool:\n\n{baseline_results}"
 
 
 @dataclass
@@ -100,19 +100,20 @@ def run_agent(
     settings: Settings,
     *,
     monotonic: Callable[[], float] = time.monotonic,
-    already_used: int = 0,
-    baseline_results: str = "",
+    baseline: tuple[BaselineResult, ...] = (),
 ) -> AgentRun:
     """Let the model gather signals until it stops or a limit is hit. Never raises on a model
     failure: the run keeps what was gathered and says why it stopped. The baseline's calls
-    (`already_used`) count toward the same cap."""
+    count toward the same cap, and reach the model as its own earlier tool calls."""
     run = AgentRun()
-    cap = max(0, settings.max_tool_calls - already_used)
+    cap = max(0, settings.max_tool_calls - len(baseline))
     if cap == 0:
         run.stop = "tool_limit"
         return run
-    opening = opening_message(target, baseline_results)
-    messages: list[dict[str, Any]] = [{"role": "user", "content": opening}]
+    messages: list[dict[str, Any]] = [
+        {"role": "user", "content": opening_message(target)},
+        *baseline_turns(baseline),
+    ]
     max_turns = cap + 4
     while True:
         remaining = executor.deadline - monotonic()

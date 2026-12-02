@@ -22,8 +22,8 @@ def demo_signals() -> list[Signal]:
         client=demo_client(), target=TARGET, deadline=1e12, sleep=lambda _: None
     )
     calls = baseline_calls(TARGET)
-    run_baseline(executor, calls)
-    run_agent(ScriptedModel(), executor, TARGET, Settings(), already_used=len(calls))
+    baseline = run_baseline(executor, calls)
+    run_agent(ScriptedModel(), executor, TARGET, Settings(), baseline=baseline)
     return executor.store.signals
 
 

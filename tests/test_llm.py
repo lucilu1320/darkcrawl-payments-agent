@@ -213,3 +213,21 @@ def test_each_attempt_gets_its_own_timeout_within_the_overall_budget() -> None:
     model.create(max_tokens=10, messages=[{"role": "user", "content": "hi"}], request_timeout=300.0)
     assert timeouts[0] == pytest.approx(120.0) and len(timeouts) == 2
     assert timeouts[1] == pytest.approx(120.0)
+
+
+def test_the_baseline_turns_serialise_through_the_sdk() -> None:
+    from payments_agent.baseline import baseline_calls, run_baseline
+
+    seen: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(json.loads(request.content))
+        return httpx2.Response(200, json=_reply(2))
+
+    model = ClaudeModel("claude-sonnet-5-5", client=_client(handler))
+    executor = ToolExecutor(client=demo_client(), target=TARGET, deadline=1e12)
+    baseline = run_baseline(executor, baseline_calls(TARGET))
+    run_agent(model, executor, TARGET, Settings(), baseline=baseline)
+    messages = seen[0]["messages"]
+    assert messages[1]["content"][0]["type"] == "tool_use"
+    assert messages[2]["content"][0]["type"] == "tool_result"
