@@ -7,6 +7,11 @@ Give it a merchant's domain. The payments agent, built on Claude, searches the d
 classes, and turns them into a short, ordered list of payment controls, each one tied to the
 evidence behind it.
 
+**Try it: [demo.darkcrawl.dev](https://demo.darkcrawl.dev).** The demo tab runs without a passcode;
+the live tab runs the real agent on DarkCrawl's data and needs the passcode shared with reviewers.
+
+Or run the demo locally, with no keys:
+
 ```bash
 uv run payments-agent check shopwave.example --demo
 ```
