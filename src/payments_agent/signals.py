@@ -9,9 +9,9 @@ import re
 from dataclasses import dataclass, field, replace
 from urllib.parse import urlsplit
 
-from merchant_risk.config import MAX_SIGNALS, SNIPPET_CHARS, Target
-from merchant_risk.models import Signal
-from merchant_risk.privacy import scrub
+from payments_agent.config import MAX_SIGNALS, SNIPPET_CHARS, Target
+from payments_agent.models import Signal
+from payments_agent.privacy import scrub
 
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f​-‏‪-‮⁦-⁩]")
 _SPACE_RE = re.compile(r"\s+")

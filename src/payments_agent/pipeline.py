@@ -4,19 +4,19 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from merchant_risk.agent import run_agent
-from merchant_risk.baseline import baseline_calls, run_baseline
-from merchant_risk.classify import classify
-from merchant_risk.config import ANALYSIS_SECONDS, Settings, Target
-from merchant_risk.controls import Catalogue, load_catalogue, plan_actions
-from merchant_risk.coverage import coverage
-from merchant_risk.darkcrawl import DarkCrawlClient
-from merchant_risk.llm import ModelClient
-from merchant_risk.models import Action, Finding, RiskLevel
-from merchant_risk.report import Report, RunFacts, build_report
-from merchant_risk.risk import risk_level, risk_reason
-from merchant_risk.summary import write_summary
-from merchant_risk.tools import ToolExecutor
+from payments_agent.agent import run_agent
+from payments_agent.baseline import baseline_calls, run_baseline
+from payments_agent.classify import classify
+from payments_agent.config import ANALYSIS_SECONDS, Settings, Target
+from payments_agent.controls import Catalogue, load_catalogue, plan_actions
+from payments_agent.coverage import coverage
+from payments_agent.darkcrawl import DarkCrawlClient
+from payments_agent.llm import ModelClient
+from payments_agent.models import Action, Finding, RiskLevel
+from payments_agent.report import Report, RunFacts, build_report
+from payments_agent.risk import risk_level, risk_reason
+from payments_agent.summary import write_summary
+from payments_agent.tools import ToolExecutor
 
 CLASSIFY_LABELS = {
     "model": "{who}, JSON-schema output, checked by code",

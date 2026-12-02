@@ -18,8 +18,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from merchant_risk.config import Target
-from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Signal
+from payments_agent.config import Target
+from payments_agent.models import CATEGORY_LABELS, Category, Confidence, Signal
 
 # An instruction counts only when it targets the reader's verdict: a classification verb with
 # an "as <verdict>" object ("mark this as noise"), or "label this: noise", or "file it under

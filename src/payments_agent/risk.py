@@ -13,7 +13,7 @@
 
 from collections.abc import Sequence
 
-from merchant_risk.models import Category, Confidence, Finding, RiskLevel
+from payments_agent.models import Category, Confidence, Finding, RiskLevel
 
 OFFERS = {
     Category.CARD_DATA_OFFERED,

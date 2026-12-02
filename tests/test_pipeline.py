@@ -10,16 +10,16 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from rich.console import Console
 
-from merchant_risk.config import Settings, Target
-from merchant_risk.darkcrawl import DarkCrawlClient
-from merchant_risk.demo import ScriptedModel, demo_client, demo_plan
-from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport, load_fixture
-from merchant_risk.models import Category, RiskLevel
-from merchant_risk.pipeline import Plan, run_check
-from merchant_risk.privacy import find_violations
-from merchant_risk.report import Report, render_markdown, visible_text
-from merchant_risk.report_html import render_html
-from merchant_risk.report_terminal import print_report
+from payments_agent.config import Settings, Target
+from payments_agent.darkcrawl import DarkCrawlClient
+from payments_agent.demo import ScriptedModel, demo_client, demo_plan
+from payments_agent.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport, load_fixture
+from payments_agent.models import Category, RiskLevel
+from payments_agent.pipeline import Plan, run_check
+from payments_agent.privacy import find_violations
+from payments_agent.report import Report, render_markdown, visible_text
+from payments_agent.report_html import render_html
+from payments_agent.report_terminal import print_report
 from tests.fakes import FakeModel, message, text, tool
 
 TARGET = Target.parse("shopwave.example", ["ShopWave"])
@@ -324,7 +324,7 @@ def test_news_style_probe_texts_need_review_and_never_reach_high_risk() -> None:
 
 
 def test_analysis_calls_get_a_bounded_time_budget() -> None:
-    from merchant_risk.config import ANALYSIS_SECONDS
+    from payments_agent.config import ANALYSIS_SECONDS
 
     analyst = _FakeAnalyst()
     plan = Plan(
@@ -344,7 +344,7 @@ def test_verify_first_actions_show_in_every_format() -> None:
 
     report = _run(plan=_rules_plan())
     flagged = tuple(dc_replace(f, review=True) for f in report.findings)
-    from merchant_risk.controls import load_catalogue, plan_actions
+    from payments_agent.controls import load_catalogue, plan_actions
 
     actions = tuple(plan_actions(flagged, load_catalogue()))
     review_report = dc_replace(report, findings=flagged, actions=actions)

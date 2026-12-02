@@ -2,15 +2,15 @@
 
 import json
 
-from merchant_risk.agent import run_agent
-from merchant_risk.baseline import baseline_calls, run_baseline
-from merchant_risk.classify import FINDINGS_SCHEMA, classify
-from merchant_risk.config import Settings, Target
-from merchant_risk.demo import DEMO_MODE, ReplayModel, ScriptedModel, demo_client, demo_plan
-from merchant_risk.models import Category, Confidence, Finding, RiskLevel, Signal
-from merchant_risk.pipeline import run_check
-from merchant_risk.report import Report
-from merchant_risk.tools import ToolExecutor
+from payments_agent.agent import run_agent
+from payments_agent.baseline import baseline_calls, run_baseline
+from payments_agent.classify import FINDINGS_SCHEMA, classify
+from payments_agent.config import Settings, Target
+from payments_agent.demo import DEMO_MODE, ReplayModel, ScriptedModel, demo_client, demo_plan
+from payments_agent.models import Category, Confidence, Finding, RiskLevel, Signal
+from payments_agent.pipeline import run_check
+from payments_agent.report import Report
+from payments_agent.tools import ToolExecutor
 
 TARGET = Target.parse("shopwave.example", ["ShopWave"])
 

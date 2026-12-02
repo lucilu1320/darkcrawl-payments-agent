@@ -16,7 +16,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic.alias_generators import to_camel
 
-from merchant_risk.config import HTTP_TIMEOUT_S
+from payments_agent.config import HTTP_TIMEOUT_S
 
 MAX_BODY_BYTES = 5_000_000
 RETRY_STATUSES = {429, 503}

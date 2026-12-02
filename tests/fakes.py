@@ -5,7 +5,7 @@ from typing import Any
 
 from anthropic.types.beta import BetaMessage, BetaTextBlock, BetaToolUseBlock, BetaUsage
 
-from merchant_risk.llm import ModelError
+from payments_agent.llm import ModelError
 
 _ids = itertools.count(1)
 

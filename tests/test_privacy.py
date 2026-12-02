@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from merchant_risk.privacy import find_violations, luhn_ok, mask_email, scrub
+from payments_agent.privacy import find_violations, luhn_ok, mask_email, scrub
 
 LOCAL = st.from_regex(r"[a-z][a-z0-9._]{2,15}", fullmatch=True)
 DOMAIN = st.sampled_from(["shopwave.example", "mail.example", "corp.example.co"])

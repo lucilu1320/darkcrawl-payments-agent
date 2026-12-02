@@ -7,8 +7,8 @@ from typing import Any
 import httpx
 import pytest
 
-from merchant_risk.config import Target
-from merchant_risk.fixtures import fixture_transport
+from payments_agent.config import Target
+from payments_agent.fixtures import fixture_transport
 from tests.test_tools import _executor
 
 
@@ -18,7 +18,7 @@ def _listing(
     how: str = "domain",
     confidence: str = "high",
 ) -> Any:
-    from merchant_risk.darkcrawl import LeakListing
+    from payments_agent.darkcrawl import LeakListing
 
     facts = {"website": [{"value": site, "source": "ransomlook"}]} if site else {}
     return LeakListing.model_validate(
@@ -42,13 +42,13 @@ def _listing(
     ],
 )
 def test_website_facts_compare_by_registrable_host(site: str) -> None:
-    from merchant_risk.leakview import listing_names_merchant
+    from payments_agent.leakview import listing_names_merchant
 
     assert listing_names_merchant(_listing(site), Target.parse("shopwave.example", ["ShopWave"]))
 
 
 def test_a_subdomain_merchant_matches_its_registrable_domain() -> None:
-    from merchant_risk.leakview import listing_names_merchant
+    from payments_agent.leakview import listing_names_merchant
 
     assert listing_names_merchant(
         _listing("shopwave.example"), Target.parse("pay.shopwave.example")
@@ -56,7 +56,7 @@ def test_a_subdomain_merchant_matches_its_registrable_domain() -> None:
 
 
 def test_a_domain_match_for_the_merchants_own_query_is_kept() -> None:
-    from merchant_risk.leakview import listing_names_merchant
+    from payments_agent.leakview import listing_names_merchant
 
     target = Target.parse("shopwave.example", ["ShopWave"])
     listing = _listing(None, victim="SW Retail Group")
@@ -68,7 +68,7 @@ def test_a_domain_match_for_the_merchants_own_query_is_kept() -> None:
 
 
 def test_another_website_is_still_another_company() -> None:
-    from merchant_risk.leakview import listing_names_merchant
+    from payments_agent.leakview import listing_names_merchant
 
     target = Target.parse("shopwave.example", ["ShopWave"])
     assert not listing_names_merchant(_listing("wavelogistics.example", victim="ShopWave"), target)
@@ -113,7 +113,7 @@ def test_leak_check_sends_exactly_the_normalised_name() -> None:
 
 
 def test_attribution_never_trusts_a_crafted_query() -> None:
-    from merchant_risk.leakview import listing_names_merchant
+    from payments_agent.leakview import listing_names_merchant
 
     target = Target.parse("shopwave.example", ["ShopWave"])
     listing = _listing(None, victim="Other Corp")
@@ -122,7 +122,7 @@ def test_attribution_never_trusts_a_crafted_query() -> None:
 
 
 def test_telegram_sources_show_a_channel_id_unless_it_names_the_merchant() -> None:
-    from merchant_risk.signals import telegram_ref
+    from payments_agent.signals import telegram_ref
 
     target = Target.parse("shopwave.example", ["ShopWave"])
     assert (
@@ -133,7 +133,7 @@ def test_telegram_sources_show_a_channel_id_unless_it_names_the_merchant() -> No
 
 
 def test_a_victim_with_userinfo_is_not_the_merchant() -> None:
-    from merchant_risk.leakview import listing_names_merchant
+    from payments_agent.leakview import listing_names_merchant
 
     target = Target.parse("shopwave.example", ["ShopWave"])
     listing = _listing(None, victim="evil.example@shopwave.example", how="exact")
@@ -141,7 +141,7 @@ def test_a_victim_with_userinfo_is_not_the_merchant() -> None:
 
 
 def test_leak_listings_record_how_they_were_matched() -> None:
-    from merchant_risk.leakview import listing_basis
+    from payments_agent.leakview import listing_basis
 
     target = Target.parse("shopwave.example", ["ShopWave"])
     assert listing_basis(_listing("shopwave.example"), target) == "website"
@@ -151,7 +151,7 @@ def test_leak_listings_record_how_they_were_matched() -> None:
 
 
 def _leak_world(listing_victim: str = "ShopWave", website: bool = False) -> Any:
-    from merchant_risk.fixtures import load_fixture
+    from payments_agent.fixtures import load_fixture
 
     check = load_fixture("leaks_check.json")
     countdowns = load_fixture("leaks_countdowns.json")
@@ -180,8 +180,8 @@ def _leak_world(listing_victim: str = "ShopWave", website: bool = False) -> Any:
     "order", [["shopwave", "shopwave.example"], ["shopwave.example", "shopwave"]]
 )
 def test_the_strongest_basis_wins_whatever_the_call_order(order: list[str]) -> None:
-    from merchant_risk.classify import classify
-    from merchant_risk.risk import risk_level
+    from payments_agent.classify import classify
+    from payments_agent.risk import risk_level
 
     ex = _executor(_leak_world())
     for query in order:

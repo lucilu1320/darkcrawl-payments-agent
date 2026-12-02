@@ -1,4 +1,4 @@
-"""`merchant-risk check <domain> [--brand ...] [--demo] [--out DIR]`."""
+"""`payments-agent check <domain> [--brand ...] [--demo] [--out DIR]`."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,19 +8,19 @@ import typer
 from dotenv import load_dotenv
 from rich.console import Console
 
-from merchant_risk.branding import APP_NAME, APP_TITLE
-from merchant_risk.config import ConfigError, Settings, Target
-from merchant_risk.darkcrawl import DarkCrawlAccessError, DarkCrawlClient
-from merchant_risk.demo import DEMO_BRANDS, DEMO_DOMAIN, demo_client, demo_plan
-from merchant_risk.llm import ClaudeModel
-from merchant_risk.pipeline import Plan, run_check
-from merchant_risk.report import PrivacyGateError, write_reports
-from merchant_risk.report_terminal import print_report
+from payments_agent.branding import APP_NAME, APP_SHORT, APP_TITLE
+from payments_agent.config import ConfigError, Settings, Target
+from payments_agent.darkcrawl import DarkCrawlAccessError, DarkCrawlClient
+from payments_agent.demo import DEMO_BRANDS, DEMO_DOMAIN, demo_client, demo_plan
+from payments_agent.llm import ClaudeModel
+from payments_agent.pipeline import Plan, run_check
+from payments_agent.report import PrivacyGateError, write_reports
+from payments_agent.report_terminal import print_report
 
 app = typer.Typer(
     name=APP_NAME,
     add_completion=False,
-    help=f"{APP_TITLE}: dark-web signals from DarkCrawl turned into payment-risk actions.",
+    help=f"{APP_TITLE} ({APP_SHORT}): dark-web signals turned into payment-risk actions.",
 )
 err = Console(stderr=True)
 
@@ -39,7 +39,7 @@ def _demo_setup(domain: str, brands: list[str]) -> tuple[Target, Settings, DarkC
     if domain.strip().lower() != DEMO_DOMAIN:
         raise _fail(
             f"demo mode uses the synthetic merchant {DEMO_DOMAIN}; run: "
-            f"merchant-risk check {DEMO_DOMAIN} --demo"
+            f"payments-agent check {DEMO_DOMAIN} --demo"
         )
     target = Target.parse(DEMO_DOMAIN, brands or list(DEMO_BRANDS))
     plan = demo_plan()

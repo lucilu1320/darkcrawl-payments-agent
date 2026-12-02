@@ -15,9 +15,9 @@ from typing import Any
 
 from anthropic.types.beta import BetaMessage, BetaTextBlock, BetaToolUseBlock, BetaUsage
 
-from merchant_risk.darkcrawl import DarkCrawlClient
-from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_DOMAIN, DEMO_KEY, fixture_transport
-from merchant_risk.pipeline import Plan
+from payments_agent.darkcrawl import DarkCrawlClient
+from payments_agent.fixtures import DEMO_BASE_URL, DEMO_DOMAIN, DEMO_KEY, fixture_transport
+from payments_agent.pipeline import Plan
 
 DEMO_BRANDS = ("ShopWave",)
 DEMO_TIME = "2026-12-01 09:00 UTC"
@@ -45,7 +45,7 @@ class ReplayModel:
     summary. Everything it returns is then checked by the same code as a live answer."""
 
     def __init__(self) -> None:
-        path = files("merchant_risk").joinpath("demo_data", "demo_model.json")
+        path = files("payments_agent").joinpath("demo_data", "demo_model.json")
         recorded = json.loads(path.read_text(encoding="utf-8"))
         self.answers: dict[str, dict[str, str]] = recorded["classification"]
         self.summary: str = recorded["summary"]
@@ -68,7 +68,7 @@ class ScriptedModel:
     """Replays `demo_data/research_plan.json`, one assistant turn per call."""
 
     def __init__(self) -> None:
-        path = files("merchant_risk").joinpath("demo_data", "research_plan.json")
+        path = files("payments_agent").joinpath("demo_data", "research_plan.json")
         self.turns: list[dict[str, Any]] = json.loads(path.read_text(encoding="utf-8"))["turns"]
         self.calls = 0
 

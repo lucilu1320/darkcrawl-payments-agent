@@ -6,10 +6,10 @@ address by accident from a report.
 
 from html import escape
 
-from merchant_risk.branding import APP_TITLE, DATA_CREDIT
-from merchant_risk.leakview import LEAK_GUIDANCE
-from merchant_risk.models import CATEGORY_LABELS, Finding
-from merchant_risk.report import (
+from payments_agent.branding import APP_TITLE, DATA_CREDIT
+from payments_agent.leakview import LEAK_GUIDANCE
+from payments_agent.models import CATEGORY_LABELS, Finding
+from payments_agent.report import (
     SAFETY_LINES,
     Report,
     cited_text,

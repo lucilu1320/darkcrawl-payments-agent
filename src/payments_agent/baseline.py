@@ -9,8 +9,8 @@ bare name (when it has at least five letters). The model then follows up within 
 import json
 from typing import Any
 
-from merchant_risk.config import RUN_TOGETHER_MIN, Target
-from merchant_risk.tools import ToolExecutor
+from payments_agent.config import RUN_TOGETHER_MIN, Target
+from payments_agent.tools import ToolExecutor
 
 Call = tuple[str, dict[str, Any]]
 

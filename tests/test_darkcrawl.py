@@ -5,8 +5,8 @@ from typing import Any
 import httpx
 import pytest
 
-from merchant_risk.darkcrawl import CaptureHit, DarkCrawlClient, DarkCrawlError, MessageHit
-from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport
+from payments_agent.darkcrawl import CaptureHit, DarkCrawlClient, DarkCrawlError, MessageHit
+from payments_agent.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport
 
 
 @pytest.fixture

@@ -12,7 +12,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from merchant_risk.models import Action, Category, Control, Finding
+from payments_agent.models import Action, Category, Control, Finding
 
 URGENCY_RANK = {"now": 0, "this_week": 1, "watch": 2}
 IMPACT_RANK = {"high": 0, "med": 1, "low": 2}
@@ -78,7 +78,7 @@ def parse_catalogue(raw: Any) -> Catalogue:
 
 
 def load_catalogue() -> Catalogue:
-    text = files("merchant_risk").joinpath("controls.yaml").read_text(encoding="utf-8")
+    text = files("payments_agent").joinpath("controls.yaml").read_text(encoding="utf-8")
     return parse_catalogue(yaml.safe_load(text))
 
 

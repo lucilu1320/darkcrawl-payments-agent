@@ -7,7 +7,7 @@ If some checks failed, the report says how many and which.
 from dataclasses import dataclass
 from typing import Any
 
-from merchant_risk.models import Check
+from payments_agent.models import Check
 
 
 def check_for(name: str, raw: dict[str, Any], *, ok: bool, detail: str) -> Check:

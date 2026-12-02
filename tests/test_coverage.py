@@ -8,16 +8,16 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from merchant_risk import cli
-from merchant_risk.config import Settings, Target
-from merchant_risk.darkcrawl import DarkCrawlAccessError, DarkCrawlClient
-from merchant_risk.demo import ScriptedModel, demo_plan
-from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport
-from merchant_risk.models import RiskLevel
-from merchant_risk.pipeline import Plan, run_check
-from merchant_risk.report import Report, render_markdown, risk_label
-from merchant_risk.report_html import render_html
-from merchant_risk.summary import NO_FINDINGS_TEMPLATE
+from payments_agent import cli
+from payments_agent.config import Settings, Target
+from payments_agent.darkcrawl import DarkCrawlAccessError, DarkCrawlClient
+from payments_agent.demo import ScriptedModel, demo_plan
+from payments_agent.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport
+from payments_agent.models import RiskLevel
+from payments_agent.pipeline import Plan, run_check
+from payments_agent.report import Report, render_markdown, risk_label
+from payments_agent.report_html import render_html
+from payments_agent.summary import NO_FINDINGS_TEMPLATE
 from tests.fakes import FakeModel, message, text, tool
 
 TARGET = Target.parse("shopwave.example", ["ShopWave"])
@@ -240,7 +240,7 @@ def test_the_baseline_runs_even_when_the_model_does_nothing() -> None:
 
 
 def test_baseline_calls_count_toward_the_cap_and_leave_the_model_eight() -> None:
-    from merchant_risk.baseline import baseline_calls
+    from payments_agent.baseline import baseline_calls
 
     target = Target.parse(
         "shopwave.example", ["ShopWave", "Shop Wave Pay", "SW Express", "WaveCart", "ShopWave Plus"]
@@ -252,7 +252,7 @@ def test_baseline_calls_count_toward_the_cap_and_leave_the_model_eight() -> None
 
 
 def test_the_operator_tunnel_url_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
-    from merchant_risk.config import ConfigError
+    from payments_agent.config import ConfigError
 
     for url in ("http://127.0.0.1:8443", "http://localhost:3002", "https://api.darkcrawl.dev"):
         monkeypatch.setenv("DARKCRAWL_BASE_URL", url)

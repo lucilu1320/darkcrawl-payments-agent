@@ -7,12 +7,12 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from merchant_risk.branding import APP_TITLE, DATA_CREDIT
-from merchant_risk.classify import strip_foreign
-from merchant_risk.config import Target
-from merchant_risk.leakview import LEAK_GUIDANCE
-from merchant_risk.models import CATEGORY_LABELS, Action, Category, Finding, RiskLevel
-from merchant_risk.privacy import find_violations
+from payments_agent.branding import APP_TITLE, DATA_CREDIT
+from payments_agent.classify import strip_foreign
+from payments_agent.config import Target
+from payments_agent.leakview import LEAK_GUIDANCE
+from payments_agent.models import CATEGORY_LABELS, Action, Category, Finding, RiskLevel
+from payments_agent.privacy import find_violations
 
 URGENCY_LABELS = {"now": "Now", "this_week": "This week", "watch": "Watch"}
 SAFETY_LINES = (
@@ -276,7 +276,7 @@ def privacy_gate(text: str, *, check: str | None = None) -> str:
 
 
 def write_reports(report: Report, out_dir: Path) -> tuple[Path, Path]:
-    from merchant_risk.report_html import render_html
+    from payments_agent.report_html import render_html
 
     out_dir.mkdir(parents=True, exist_ok=True)
     md_path, html_path = out_dir / "report.md", out_dir / "report.html"

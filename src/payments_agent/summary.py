@@ -7,11 +7,11 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 
-from merchant_risk.classify import strip_foreign
-from merchant_risk.config import ANALYSIS_SECONDS, Settings, Target
-from merchant_risk.llm import ModelClient, ModelError, text_of
-from merchant_risk.models import CATEGORY_LABELS, Action, Category, Finding, RiskLevel
-from merchant_risk.privacy import find_violations
+from payments_agent.classify import strip_foreign
+from payments_agent.config import ANALYSIS_SECONDS, Settings, Target
+from payments_agent.llm import ModelClient, ModelError, text_of
+from payments_agent.models import CATEGORY_LABELS, Action, Category, Finding, RiskLevel
+from payments_agent.privacy import find_violations
 
 SUMMARY_CHARS = 1200
 

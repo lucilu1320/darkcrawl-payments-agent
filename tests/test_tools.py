@@ -5,12 +5,12 @@ from typing import Any
 import httpx
 import pytest
 
-from merchant_risk.config import Target
-from merchant_risk.darkcrawl import DarkCrawlClient
-from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport, load_fixture
-from merchant_risk.privacy import find_violations
-from merchant_risk.signals import SignalStore
-from merchant_risk.tools import TOOL_DEFS, ToolExecutor
+from payments_agent.config import Target
+from payments_agent.darkcrawl import DarkCrawlClient
+from payments_agent.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport, load_fixture
+from payments_agent.privacy import find_violations
+from payments_agent.signals import SignalStore
+from payments_agent.tools import TOOL_DEFS, ToolExecutor
 
 OTHER_VICTIMS = ("Example Victim One Ltd", "Sample Trading Example Co", "Placeholder Logistics")
 
@@ -167,7 +167,7 @@ def test_kipp_polling_stops_at_the_deadline_and_cancels_the_job() -> None:
 
 
 def test_kipp_polls_at_most_its_own_limit() -> None:
-    from merchant_risk.config import KIPP_POLL_SECONDS
+    from payments_agent.config import KIPP_POLL_SECONDS
 
     polls: list[int] = []
 

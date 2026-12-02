@@ -8,11 +8,11 @@ import httpx2
 import pytest
 from anthropic import DefaultHttpxClient
 
-from merchant_risk.agent import run_agent
-from merchant_risk.config import Settings, Target
-from merchant_risk.demo import demo_client
-from merchant_risk.llm import ClaudeModel, ModelError, supports_fallback
-from merchant_risk.tools import ToolExecutor
+from payments_agent.agent import run_agent
+from payments_agent.config import Settings, Target
+from payments_agent.demo import demo_client
+from payments_agent.llm import ClaudeModel, ModelError, supports_fallback
+from payments_agent.tools import ToolExecutor
 
 TARGET = Target.parse("shopwave.example", ["ShopWave"])
 

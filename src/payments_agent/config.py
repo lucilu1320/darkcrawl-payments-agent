@@ -61,23 +61,23 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        effort = os.environ.get("MERCHANT_RISK_EFFORT", "medium")
+        effort = os.environ.get("PAYMENTS_AGENT_EFFORT", "medium")
         if effort not in {"low", "medium", "high"}:
-            raise ConfigError("MERCHANT_RISK_EFFORT must be low, medium or high")
-        fallback = os.environ.get("MERCHANT_RISK_FALLBACK", "auto").strip().lower()
+            raise ConfigError("PAYMENTS_AGENT_EFFORT must be low, medium or high")
+        fallback = os.environ.get("PAYMENTS_AGENT_FALLBACK", "auto").strip().lower()
         if fallback not in {"auto", "on", "off"}:
-            raise ConfigError("MERCHANT_RISK_FALLBACK must be auto, on or off")
-        thinking = os.environ.get("MERCHANT_RISK_THINKING", "auto").strip().lower()
+            raise ConfigError("PAYMENTS_AGENT_FALLBACK must be auto, on or off")
+        thinking = os.environ.get("PAYMENTS_AGENT_THINKING", "auto").strip().lower()
         if thinking not in {"auto", "on", "off"}:
-            raise ConfigError("MERCHANT_RISK_THINKING must be auto, on or off")
+            raise ConfigError("PAYMENTS_AGENT_THINKING must be auto, on or off")
         return cls(
             fallback=None if fallback == "auto" else fallback == "on",
             thinking=None if thinking == "auto" else thinking == "on",
-            model=os.environ.get("MERCHANT_RISK_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
+            model=os.environ.get("PAYMENTS_AGENT_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
             effort=effort,
             base_url=_base_url(os.environ.get("DARKCRAWL_BASE_URL", DEFAULT_BASE_URL)),
-            max_tool_calls=_bounded_int("MERCHANT_RISK_MAX_TOOL_CALLS", 24, 1, 40),
-            max_seconds=_bounded_int("MERCHANT_RISK_MAX_SECONDS", 300, 30, 1800),
+            max_tool_calls=_bounded_int("PAYMENTS_AGENT_MAX_TOOL_CALLS", 24, 1, 40),
+            max_seconds=_bounded_int("PAYMENTS_AGENT_MAX_SECONDS", 300, 30, 1800),
             darkcrawl_key=os.environ.get("DARKCRAWL_API_KEY") or None,
         )
 

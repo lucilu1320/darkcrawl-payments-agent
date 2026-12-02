@@ -12,12 +12,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from merchant_risk.config import (
+from payments_agent.config import (
     MAX_RESULTS_PER_CALL,
     Target,
 )
-from merchant_risk.coverage import check_for
-from merchant_risk.darkcrawl import (
+from payments_agent.coverage import check_for
+from payments_agent.darkcrawl import (
     CaptureHit,
     DarkCrawlAccessError,
     DarkCrawlClient,
@@ -25,8 +25,8 @@ from merchant_risk.darkcrawl import (
     LeakListing,
     MessageHit,
 )
-from merchant_risk.kipp import ask_kipp
-from merchant_risk.leakview import (
+from payments_agent.kipp import ask_kipp
+from payments_agent.leakview import (
     LEAK_GUIDANCE,
     NOT_FOUND,
     group_activity,
@@ -37,9 +37,9 @@ from merchant_risk.leakview import (
     listing_signal_text,
     time_left_text,
 )
-from merchant_risk.models import Check, Signal
-from merchant_risk.privacy import find_violations
-from merchant_risk.signals import (
+from payments_agent.models import Check, Signal
+from payments_agent.privacy import find_violations
+from payments_agent.signals import (
     UNTRUSTED_NOTE,
     SignalStore,
     capture_ref,

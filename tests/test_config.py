@@ -2,7 +2,7 @@
 
 import pytest
 
-from merchant_risk.config import ConfigError, Target, host_of
+from payments_agent.config import ConfigError, Target, host_of
 
 
 @pytest.mark.parametrize(

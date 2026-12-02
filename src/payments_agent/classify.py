@@ -14,11 +14,11 @@ from dataclasses import dataclass, field, replace
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from merchant_risk.config import ANALYSIS_SECONDS, Settings, Target
-from merchant_risk.llm import ModelClient, ModelError, text_of
-from merchant_risk.models import CATEGORY_LABELS, Category, Confidence, Finding, Signal
-from merchant_risk.privacy import scrub
-from merchant_risk.rules import (
+from payments_agent.config import ANALYSIS_SECONDS, Settings, Target
+from payments_agent.llm import ModelClient, ModelError, text_of
+from payments_agent.models import CATEGORY_LABELS, Category, Confidence, Finding, Signal
+from payments_agent.privacy import scrub
+from payments_agent.rules import (
     IGNORED_NOTE,
     OFFERS,
     STEER_NOTE,
@@ -27,7 +27,7 @@ from merchant_risk.rules import (
     has_injection,
     offer_near,
 )
-from merchant_risk.signals import UNTRUSTED_NOTE, frame
+from payments_agent.signals import UNTRUSTED_NOTE, frame
 
 DESCRIPTION_CHARS = 360
 CATEGORY_ORDER = [

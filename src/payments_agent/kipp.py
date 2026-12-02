@@ -7,10 +7,10 @@ becomes one signal, cut and masked like any other untrusted text.
 
 from collections.abc import Callable
 
-from merchant_risk.config import ANSWER_CHARS, KIPP_POLL_INTERVAL_S, KIPP_POLL_SECONDS
-from merchant_risk.darkcrawl import DarkCrawlClient, DarkCrawlError
-from merchant_risk.models import Signal
-from merchant_risk.signals import SignalStore, onion_host, safe_id
+from payments_agent.config import ANSWER_CHARS, KIPP_POLL_INTERVAL_S, KIPP_POLL_SECONDS
+from payments_agent.darkcrawl import DarkCrawlClient, DarkCrawlError
+from payments_agent.models import Signal
+from payments_agent.signals import SignalStore, onion_host, safe_id
 
 
 def _cancel(client: DarkCrawlClient, job_id: str) -> None:

@@ -8,9 +8,9 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 
-from merchant_risk.config import MIN_LABEL, Target, host_of
-from merchant_risk.darkcrawl import LeakListing
-from merchant_risk.signals import clean_untrusted, date_only
+from payments_agent.config import MIN_LABEL, Target, host_of
+from payments_agent.darkcrawl import LeakListing
+from payments_agent.signals import clean_untrusted, date_only
 
 _WORDS_RE = re.compile(r"[^a-z0-9]+")
 

@@ -2,8 +2,8 @@
 
 import pytest
 
-from merchant_risk.controls import CatalogueError, load_catalogue, parse_catalogue, plan_actions
-from merchant_risk.models import Category, Confidence, Finding
+from payments_agent.controls import CatalogueError, load_catalogue, parse_catalogue, plan_actions
+from payments_agent.models import Category, Confidence, Finding
 
 
 def _finding(fid: str, category: Category, confidence: Confidence = Confidence.HIGH) -> Finding:

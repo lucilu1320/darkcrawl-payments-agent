@@ -27,7 +27,7 @@ _EMPTY_LEAKS: dict[str, Any] = {
 
 
 def load_fixture(name: str) -> Any:
-    path = files("merchant_risk").joinpath("demo_data", "darkcrawl", name)
+    path = files("payments_agent").joinpath("demo_data", "darkcrawl", name)
     return json.loads(path.read_text(encoding="utf-8"))
 
 

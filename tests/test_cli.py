@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from merchant_risk.cli import app
-from merchant_risk.privacy import find_violations
-from merchant_risk.report import PrivacyGateError, privacy_gate, visible_text
+from payments_agent.cli import app
+from payments_agent.privacy import find_violations
+from payments_agent.report import PrivacyGateError, privacy_gate, visible_text
 
 runner = CliRunner()
 

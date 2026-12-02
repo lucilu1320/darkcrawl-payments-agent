@@ -13,10 +13,10 @@ from typing import Any
 
 from anthropic.types.beta import BetaMessage
 
-from merchant_risk.baseline import describe_call
-from merchant_risk.config import Settings, Target
-from merchant_risk.llm import MODEL_TIMEOUT_S, ModelClient, ModelError
-from merchant_risk.tools import TOOL_DEFS, ToolExecutor
+from payments_agent.baseline import describe_call
+from payments_agent.config import Settings, Target
+from payments_agent.llm import MODEL_TIMEOUT_S, ModelClient, ModelError
+from payments_agent.tools import TOOL_DEFS, ToolExecutor
 
 _SYSTEM = """You are the research step of a merchant risk tool used by a payment gateway's risk \
 team. Gather dark-web signals about ONE merchant with the DarkCrawl tools, then stop. You do not \

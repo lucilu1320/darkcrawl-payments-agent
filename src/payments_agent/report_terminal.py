@@ -6,8 +6,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from merchant_risk.models import CATEGORY_LABELS, Finding
-from merchant_risk.report import (
+from payments_agent.models import CATEGORY_LABELS, Finding
+from payments_agent.report import (
     Report,
     cited_text,
     confidence_text,

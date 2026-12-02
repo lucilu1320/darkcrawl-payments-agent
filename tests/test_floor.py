@@ -4,13 +4,13 @@ from dataclasses import replace
 
 import pytest
 
-from merchant_risk.classify import classify
-from merchant_risk.controls import load_catalogue, plan_actions
-from merchant_risk.llm import ModelError
-from merchant_risk.models import Category, Confidence, Finding, RiskLevel, Signal
-from merchant_risk.risk import risk_level
-from merchant_risk.rules import OFFERS as OFFER_CLASSES
-from merchant_risk.rules import has_injection
+from payments_agent.classify import classify
+from payments_agent.controls import load_catalogue, plan_actions
+from payments_agent.llm import ModelError
+from payments_agent.models import Category, Confidence, Finding, RiskLevel, Signal
+from payments_agent.risk import risk_level
+from payments_agent.rules import OFFERS as OFFER_CLASSES
+from payments_agent.rules import has_injection
 from tests.fakes import FakeModel
 from tests.test_classify import TARGET, _model_reply, _one, _signal, demo_signals
 

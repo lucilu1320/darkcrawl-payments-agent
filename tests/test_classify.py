@@ -4,17 +4,17 @@ import json
 
 import pytest
 
-from merchant_risk.classify import FINDINGS_SCHEMA, classify, clean_description
-from merchant_risk.config import Target
-from merchant_risk.controls import load_catalogue, plan_actions
-from merchant_risk.darkcrawl import DarkCrawlClient
-from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport
-from merchant_risk.llm import ModelError
-from merchant_risk.models import Category, Confidence, Finding, RiskLevel, Signal
-from merchant_risk.privacy import find_violations
-from merchant_risk.risk import risk_level
-from merchant_risk.summary import template_summary, write_summary
-from merchant_risk.tools import ToolExecutor
+from payments_agent.classify import FINDINGS_SCHEMA, classify, clean_description
+from payments_agent.config import Target
+from payments_agent.controls import load_catalogue, plan_actions
+from payments_agent.darkcrawl import DarkCrawlClient
+from payments_agent.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport
+from payments_agent.llm import ModelError
+from payments_agent.models import Category, Confidence, Finding, RiskLevel, Signal
+from payments_agent.privacy import find_violations
+from payments_agent.risk import risk_level
+from payments_agent.summary import template_summary, write_summary
+from payments_agent.tools import ToolExecutor
 from tests.fakes import FakeModel, message, text
 
 TARGET = Target.parse("shopwave.example", ["ShopWave"])

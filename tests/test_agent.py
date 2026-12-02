@@ -4,12 +4,12 @@ from typing import Any
 
 import httpx
 
-from merchant_risk.agent import run_agent, system_prompt
-from merchant_risk.config import Settings, Target
-from merchant_risk.darkcrawl import DarkCrawlClient
-from merchant_risk.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport
-from merchant_risk.llm import ModelError
-from merchant_risk.tools import ToolExecutor
+from payments_agent.agent import run_agent, system_prompt
+from payments_agent.config import Settings, Target
+from payments_agent.darkcrawl import DarkCrawlClient
+from payments_agent.fixtures import DEMO_BASE_URL, DEMO_KEY, fixture_transport
+from payments_agent.llm import ModelError
+from payments_agent.tools import ToolExecutor
 from tests.fakes import FakeModel, message, text, tool
 
 TARGET = Target.parse("shopwave.example", ["ShopWave"])
