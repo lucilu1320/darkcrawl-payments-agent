@@ -242,8 +242,25 @@ def configure_logging() -> None:
     logging.getLogger("payments_agent.space").setLevel(logging.INFO)
 
 
+FAVICON = HERE / "favicon-32.png"
+TOUCH_ICON = HERE / "apple-touch-icon.png"
+
+
+def launch_options() -> dict[str, Any]:
+    """DarkCrawl's icons in place of Gradio's, and no Gradio footer (our own line stays). The
+    touch icon is the one extra file the server may hand out."""
+    return {
+        "theme": THEME,
+        "css": PAGE_CSS,
+        "favicon_path": str(FAVICON),
+        "footer_links": [],
+        "allowed_paths": [str(TOUCH_ICON)],
+        "head": f'<link rel="apple-touch-icon" href="/gradio_api/file={TOUCH_ICON}">',
+    }
+
+
 demo = build()
 
 if __name__ == "__main__":
     configure_logging()
-    demo.launch(theme=THEME, css=PAGE_CSS)
+    demo.launch(**launch_options())
