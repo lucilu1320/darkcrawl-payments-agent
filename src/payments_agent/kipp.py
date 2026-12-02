@@ -1,4 +1,4 @@
-"""One follow-up question to Kipp, DarkCrawl's read-only research agent.
+"""One follow-up question to Kipp, DarkCrawl's read-only agent.
 
 Polling is bounded by min(KIPP_POLL_SECONDS, the run's time left); a job still running when
 that runs out is cancelled (`DELETE /v2/agent/{id}`), so it spends nothing more. The answer

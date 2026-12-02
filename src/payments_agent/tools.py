@@ -124,7 +124,7 @@ TOOL_DEFS: list[dict[str, Any]] = [
     {
         "name": "ask_kipp",
         "description": (
-            "Ask Kipp, DarkCrawl's read-only research agent, ONE focused follow-up question "
+            "Ask Kipp, DarkCrawl's read-only agent, ONE focused follow-up question "
             "when a finding needs a detail the searches did not give (for example when an offer "
             "was first posted, or how much data it claims). Allowed once per run; it can take a "
             "minute or two."

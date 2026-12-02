@@ -72,8 +72,9 @@ LINKS = (f"[Source code]({SOURCE}) · " if SOURCE else "") + f"[DarkCrawl]({SITE
 INTRO = (
     f"# {APP_TITLE}\n\n"
     "Give it a merchant's domain. The agent searches DarkCrawl's dark-web data (leak sites, "
-    "stored onion pages, Telegram channels) with Claude choosing the follow-up searches, then "
-    "turns what it finds into a short, prioritised list of payment-risk actions, each citing the "
+    "stored onion pages, Telegram channels) with Claude choosing the follow-up searches, and can "
+    "ask Kipp, DarkCrawl's agent, one focused follow-up question. It then turns what it finds "
+    "into a short, prioritised list of payment-risk actions, each citing the "
     "evidence behind it. It is read-only: it never downloads leaked files, never buys anything "
     f"and never shows personal data.\n\n{LINKS}"
 )

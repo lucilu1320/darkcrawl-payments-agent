@@ -123,7 +123,7 @@ flowchart LR
 
 DarkCrawl routes used, and no others: `GET /darkcrawl/v1/leaks/check`, `/leaks/recent`,
 `/leaks/countdowns`, `GET /darkcrawl/v1/search` (onion pages and Telegram), `POST /v2/search`,
-and `POST /v2/agent` with `GET /v2/agent/{id}` (Kipp, DarkCrawl's research agent, at most once a
+and `POST /v2/agent` with `GET /v2/agent/{id}` (Kipp, DarkCrawl's agent, at most once a
 run), plus `DELETE /v2/agent/{id}` to cancel Kipp's job if the run's time runs out. All are open
 to a company key, and all are read-only apart from cancelling the tool's own Kipp job.
 
