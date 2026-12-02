@@ -25,7 +25,9 @@ if str(HERE) not in sys.path:
 
 import gradio as gr  # noqa: E402
 import live_service  # noqa: E402
+import share_meta  # noqa: E402
 from live_limits import PER_CLIENT_DAILY, Limiter, Tickets, daily_cap_from_env  # noqa: E402
+from starlette.middleware import Middleware  # noqa: E402
 
 from payments_agent.branding import APP_TITLE, DATA_CREDIT  # noqa: E402
 from payments_agent.config import Target  # noqa: E402
@@ -59,19 +61,37 @@ MARK_PATH = (
 LOGO_HTML = (
     f'<a href="{SITE_URL}" aria-label="DarkCrawl" style="display:inline-flex;align-items:center;'
     'gap:10px;padding:0;color:inherit;text-decoration:none">'
-    '<svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">'
+    '<svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true">'
     f'<path fill="currentColor" fill-rule="evenodd" d="{MARK_PATH}"></path></svg>'
-    '<span style="font-weight:600;font-size:20px;letter-spacing:-0.01em">darkcrawl</span></a>'
+    '<span class="dc-wordmark">darkcrawl</span></a>'
 )
 
-# Lines the logo up with the title: the HTML block's own padding is removed for it alone.
-PAGE_CSS = ".dc-logo .html-container { padding: 0 !important; }"
+# The wordmark as on darkcrawl.dev: Newsreader 600, self-hosted (the one font file the server
+# may hand out), 27 px, 23 px on phones. The logo block's own padding is removed so the logo
+# lines up with the title.
+WORDMARK_FONT = HERE / "newsreader-600-wordmark.woff2"
+PAGE_CSS = (
+    ".dc-logo .html-container { padding: 0 !important; }\n"
+    "@font-face { font-family: 'Newsreader'; "
+    f"src: url('/gradio_api/file={WORDMARK_FONT}') format('woff2'); "
+    "font-weight: 600; font-style: normal; font-display: swap; }\n"
+    "@font-face { font-family: 'Newsreader Fallback'; "
+    "src: local('Times New Roman'), local('Liberation Serif'); size-adjust: 110.4%; "
+    "ascent-override: 66.6%; descent-override: 24%; line-gap-override: 0%; }\n"
+    ".dc-wordmark { font-family: 'Newsreader', 'Newsreader Fallback', serif; "
+    "font-weight: 600; letter-spacing: -0.02em; font-size: 27px; line-height: 1; }\n"
+    "@media (max-width: 760px) { .dc-wordmark { font-size: 23px; } }"
+)
 
 SOURCE = source_url(os.environ.get("SOURCE_URL", ""))
 LINKS = (f"[Source code]({SOURCE}) · " if SOURCE else "") + f"[DarkCrawl]({SITE_URL})"
+INTRO_LEAD = "Give it a merchant's domain."
+TAB_TITLE = "AI Agent for Payments · DarkCrawl"
+SHARE_IMAGE = "https://darkcrawl.dev/og/default.png"
+
 INTRO = (
     f"# {APP_TITLE}\n\n"
-    "Give it a merchant's domain. The agent searches DarkCrawl's dark-web data (leak sites, "
+    f"{INTRO_LEAD} The agent searches DarkCrawl's dark-web data (leak sites, "
     "stored onion pages, Telegram channels) with Claude choosing the follow-up searches, and can "
     "ask Kipp, DarkCrawl's agent, one focused follow-up question. It then turns what it finds "
     "into a short, prioritised list of payment-risk actions, each citing the "
@@ -224,7 +244,7 @@ def _live_tab() -> None:
 
 
 def build() -> gr.Blocks:
-    with gr.Blocks(title=APP_TITLE, analytics_enabled=False, delete_cache=(3600, 3600)) as page:
+    with gr.Blocks(title=TAB_TITLE, analytics_enabled=False, delete_cache=(3600, 3600)) as page:
         gr.HTML(LOGO_HTML, js_on_load=None, padding=False, elem_classes=["dc-logo"])
         gr.Markdown(INTRO)
         _demo_tab()
@@ -248,15 +268,20 @@ TOUCH_ICON = HERE / "apple-touch-icon.png"
 
 
 def launch_options() -> dict[str, Any]:
-    """DarkCrawl's icons in place of Gradio's, and no Gradio footer (our own line stays). The
-    touch icon is the one extra file the server may hand out."""
+    """DarkCrawl's icons, wordmark font and share tags in place of Gradio's, and no Gradio
+    footer (our own line stays). The touch icon and the font are the only extra files the
+    server may hand out. SSR and the PWA manifest stay off so the page is the one tested."""
+    tags = share_meta.share_tags(title=APP_TITLE, description=INTRO_LEAD, image=SHARE_IMAGE)
     return {
         "theme": THEME,
         "css": PAGE_CSS,
         "favicon_path": str(FAVICON),
         "footer_links": [],
-        "allowed_paths": [str(TOUCH_ICON)],
+        "allowed_paths": [str(TOUCH_ICON), str(WORDMARK_FONT)],
         "head": f'<link rel="apple-touch-icon" href="/gradio_api/file={TOUCH_ICON}">',
+        "ssr_mode": False,
+        "pwa": False,
+        "app_kwargs": {"middleware": [Middleware(share_meta.ShareMetaMiddleware, tags=tags)]},
     }
 
 
