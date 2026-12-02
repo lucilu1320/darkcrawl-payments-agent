@@ -17,8 +17,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 MIN_PASSCODE = 16  # shorter than this and live checks stay switched off
+MIN_DISTINCT = 10  # fewer distinct characters than this and live checks stay switched off
 WRONG_DELAY_S = 1.5  # the wait before a wrong passcode is answered
-TICKET_SECONDS = 120  # how long an approved run may wait for its turn to start
+LIVE_QUEUE_DEPTH = 4  # approved checks that may wait for the one running check
+MAX_TICKET_SECONDS = 45 * 60.0
 PER_CLIENT_DAILY = 5
 DEFAULT_DAILY_CAP = 25
 DAILY_CAP_RANGE = (1, 200)
@@ -40,12 +42,23 @@ def daily_cap_from_env(env: Mapping[str, str]) -> int:
     return DEFAULT_DAILY_CAP
 
 
+def passcode_strong(passcode: str) -> bool:
+    """At least MIN_PASSCODE characters, MIN_DISTINCT of them different."""
+    return len(passcode) >= MIN_PASSCODE and len(set(passcode)) >= MIN_DISTINCT
+
+
 def passcode_matches(given: str, configured: str) -> bool:
-    """Constant-time compare. A configured passcode under MIN_PASSCODE never matches."""
-    if len(configured) < MIN_PASSCODE:
+    """Constant-time compare. A configured passcode that is not strong never matches."""
+    if not passcode_strong(configured):
         return False
     expected = hashlib.sha256(configured.encode()).digest()
     return hmac.compare_digest(hashlib.sha256(given.encode()).digest(), expected)
+
+
+def ticket_ttl(run_seconds: float) -> float:
+    """How long an approved check may wait: the worst case is a full live queue ahead of it
+    plus the running check, each taking its whole time limit. Capped at 45 minutes."""
+    return min(run_seconds * (LIVE_QUEUE_DEPTH + 1), MAX_TICKET_SECONDS)
 
 
 def _address(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -58,6 +71,19 @@ def _address(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     return address
 
 
+def _rightmost_public(
+    entries: list[str],
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    for entry in reversed(entries):
+        try:
+            parsed = ipaddress.ip_address(entry.strip().strip("[]"))
+        except ValueError:
+            return None
+        if not (parsed.is_private or parsed.is_loopback or parsed.is_link_local):
+            return parsed
+    return None
+
+
 def _entries(headers: Mapping[str, str]) -> list[str]:
     return [entry for entry in headers.get(FORWARDED, "").split(",") if entry.strip()]
 
@@ -65,11 +91,13 @@ def _entries(headers: Mapping[str, str]) -> list[str]:
 def client_key(headers: Mapping[str, str], host: str | None, salt: bytes) -> str | None:
     """A salted hash identifying one visitor, or None when there is no usable identity.
 
-    The rightmost X-Forwarded-For entry is the one the hosting edge appended; entries to its
-    left come from the client and can be forged. With no such header the peer address is used,
-    unless it is private (the proxy itself). IPv6 addresses are grouped by their /64."""
+    The visitor is the rightmost public X-Forwarded-For entry: the hosting edge appends it, and
+    only private hops (internal proxies) can follow it, so those are skipped. Anything to its
+    left comes from the client and is never used. A malformed entry ends the search. With no
+    such header the peer address is used, unless it is private (the proxy itself). IPv6
+    addresses are grouped by their /64."""
     entries = _entries(headers)
-    address = _address(entries[-1]) if entries else _address(host or "")
+    address = _rightmost_public(entries) if entries else _address(host or "")
     if address is None:
         return None
     group = (
@@ -102,20 +130,45 @@ class Limiter:
         if today != self._day:
             self._day, self._runs_today, self._client_runs = today, 0, {}
 
-    def take_run(self, client: str | None) -> str | None:
-        """Reserve one live check, atomically. None when allowed; otherwise the message to show.
-        An unknown visitor (None) is held only by the page-wide cap."""
+    def reserve(self, client: str | None) -> tuple[str | None, Callable[[], None]]:
+        """Reserve one live check, atomically: (None, refund) when allowed, otherwise (message,
+        no-op). The refund gives the run back once, and only on the day it was taken. An
+        unknown visitor (None) is held only by the page-wide cap."""
         with self._lock:
             self._roll_day()
             if self._runs_today >= self.daily_cap:
-                return DAILY_FULL
+                return DAILY_FULL, _nothing
             used = self._client_runs.get(client, 0) if client else 0
             if client and used >= PER_CLIENT_DAILY:
-                return CLIENT_FULL
+                return CLIENT_FULL, _nothing
             self._runs_today += 1
             if client:
                 self._client_runs = {**self._client_runs, client: used + 1}
-            return None
+            return None, self._refund_for(client, self._day)
+
+    def take_run(self, client: str | None) -> str | None:
+        """Reserve one live check. None when allowed; otherwise the message to show."""
+        return self.reserve(client)[0]
+
+    def _refund_for(self, client: str | None, day: str) -> Callable[[], None]:
+        done = threading.Event()
+
+        def refund() -> None:
+            if done.is_set():
+                return
+            done.set()
+            with self._lock:
+                self._roll_day()
+                if self._day != day:
+                    return
+                self._runs_today = max(0, self._runs_today - 1)
+                if client and self._client_runs.get(client, 0) > 0:
+                    self._client_runs = {
+                        **self._client_runs,
+                        client: self._client_runs[client] - 1,
+                    }
+
+        return refund
 
     @property
     def runs_today(self) -> int:
@@ -125,22 +178,57 @@ class Limiter:
             return self._runs_today
 
 
+def _nothing() -> None:
+    return None
+
+
 @dataclass
 class Tickets[T]:
-    """One-use, short-lived tickets: the fast check issues one, the slow run redeems it."""
+    """One-use, expiring tickets: the fast check issues one, the slow run redeems it. A ticket
+    that expires unused calls its refund, so the run it reserved is given back."""
 
     clock: Callable[[], float] = time.monotonic
-    ttl: float = TICKET_SECONDS
+    ttl: float = MAX_TICKET_SECONDS
     _lock: threading.Lock = field(default_factory=threading.Lock)
-    _open: dict[str, tuple[float, T]] = field(default_factory=dict)
+    _open: dict[str, tuple[float, T, Callable[[], None]]] = field(default_factory=dict)
 
-    def issue(self, value: T) -> str:
+    def _sweep(self) -> list[Callable[[], None]]:
+        """Drop expired tickets (caller holds the lock); return their refunds to call."""
+        now = self.clock()
+        expired = [entry[2] for entry in self._open.values() if entry[0] <= now]
+        self._open = {k: v for k, v in self._open.items() if v[0] > now}
+        return expired
+
+    @staticmethod
+    def _refund(refunds: list[Callable[[], None]]) -> None:
+        for refund in refunds:
+            refund()
+
+    def issue(self, value: T, refund: Callable[[], None] = _nothing) -> str:
         token = secrets.token_urlsafe(24)
         with self._lock:
-            now = self.clock()
-            live = {k: v for k, v in self._open.items() if v[0] > now}
-            self._open = {**live, token: (now + self.ttl, value)}
+            expired = self._sweep()
+            self._open = {**self._open, token: (self.clock() + self.ttl, value, refund)}
+        self._refund(expired)
         return token
+
+    def waiting(self) -> int:
+        """Approved checks still waiting for their turn (expired ones are refunded first)."""
+        with self._lock:
+            expired = self._sweep()
+            count = len(self._open)
+        self._refund(expired)
+        return count
+
+    def peek(self, token: str | None) -> bool:
+        """Whether the ticket exists and is unexpired, without using it."""
+        if not token:
+            return False
+        with self._lock:
+            expired = self._sweep()
+            found = token in self._open
+        self._refund(expired)
+        return found
 
     def redeem(self, token: str | None) -> T | None:
         """The ticket's value once, if it exists and has not expired; otherwise None."""
@@ -149,6 +237,9 @@ class Tickets[T]:
         with self._lock:
             entry = self._open.get(token)
             self._open = {k: v for k, v in self._open.items() if k != token}
-        if entry is None or entry[0] <= self.clock():
-            return None
-        return entry[1]
+            expired = self._sweep()
+        if entry is not None and entry[0] <= self.clock():
+            expired.append(entry[2])
+            entry = None
+        self._refund(expired)
+        return None if entry is None else entry[1]

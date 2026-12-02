@@ -34,7 +34,8 @@ def test_live_needs_every_key_and_a_long_passcode() -> None:
     assert not live_service.live_configured({"DARKCRAWL_API_KEY": "a", "ANTHROPIC_API_KEY": "b"})
     short = {"DARKCRAWL_API_KEY": "a", "ANTHROPIC_API_KEY": "b", "DEMO_PASSCODE": "x" * 15}
     assert not live_service.live_configured(short)
-    assert live_service.live_configured({**short, "DEMO_PASSCODE": "x" * 16})
+    assert not live_service.live_configured({**short, "DEMO_PASSCODE": "x" * 16})
+    assert live_service.live_configured({**short, "DEMO_PASSCODE": "abcdefghij123456"})
 
 
 @pytest.mark.parametrize(
@@ -323,3 +324,50 @@ def test_only_the_page_log_speaks_at_info(monkeypatch: pytest.MonkeyPatch) -> No
     for name in ("httpx", "httpx2", "httpcore", "anthropic", "gradio", "uvicorn.error", "x"):
         assert not logging.getLogger(name).isEnabledFor(logging.INFO), name
     assert app.demo.analytics_enabled is False
+
+
+def test_a_full_live_queue_refuses_before_spending_a_run() -> None:
+    limiter = Limiter(daily_cap=25)
+    tickets: Tickets[Target] = Tickets()
+    for _ in range(live_limits.LIVE_QUEUE_DEPTH):
+        _ticket(tickets)
+    status, ticket = asyncio.run(
+        live_service.authorize(
+            DOMAIN, "", SECRETS["DEMO_PASSCODE"], None, limiter, tickets, env=SECRETS
+        )
+    )
+    assert (status, ticket) == (live_service.QUEUE_FULL, None) and limiter.runs_today == 0
+
+
+def test_an_approved_check_that_expires_gives_the_run_back() -> None:
+    clock = [0.0]
+    limiter = Limiter(daily_cap=1)
+    tickets: Tickets[Target] = Tickets(clock=lambda: clock[0], ttl=60)
+    status, ticket = asyncio.run(
+        live_service.authorize(
+            DOMAIN, "", SECRETS["DEMO_PASSCODE"], "c1", limiter, tickets, env=SECRETS
+        )
+    )
+    assert status == live_service.QUEUED and limiter.runs_today == 1
+    clock[0] += 61
+    assert live_service.run_ticket(ticket, tickets, stage=lambda _: None)[0] == live_service.EXPIRED
+    assert limiter.runs_today == 0
+
+
+def test_the_ticket_life_follows_the_run_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAYMENTS_AGENT_MAX_SECONDS", "60")
+    assert live_service.ticket_life() == live_limits.ticket_ttl(60 + 240.0)
+    monkeypatch.setenv("PAYMENTS_AGENT_MAX_SECONDS", "not a number")
+    assert live_service.ticket_life() == live_limits.MAX_TICKET_SECONDS
+
+
+def test_the_queue_validator_admits_only_a_live_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _app(monkeypatch, SECRETS)
+    token = app.TICKETS.issue(Target.parse(DOMAIN, ["ShopWave"]))
+    assert app.ticket_ready(None)["is_valid"] is False
+    assert app.ticket_ready("made-up")["is_valid"] is False
+    assert app.ticket_ready(token)["is_valid"] is True
+    assert app.TICKETS.redeem(token) is not None  # the validator only looked
+    assert app.ticket_ready(token)["is_valid"] is False
+    slow = next(fn for fn in app.demo.fns.values() if fn.name == "run_ticketed")
+    assert slow.validator is app.ticket_ready

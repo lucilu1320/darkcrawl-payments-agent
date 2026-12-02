@@ -6,7 +6,8 @@ live_limits; this file only lays out the page and wires the events.
 
 A live check is two events. `authorize_live` is fast and not limited: it checks the passcode,
 the input and the caps, and puts a one-use ticket in a State. The State's change starts
-`run_ticketed`, the only slow event, one at a time. A refused click never reaches that queue.
+`run_ticketed`, the only slow event, one at a time. A refused click never reaches that queue,
+and a request to join it without a live ticket is turned away by `ticket_ready` first.
 """
 
 import logging
@@ -38,7 +39,7 @@ FONT = ("Inter", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "san
 LIVE_ENABLED = live_service.live_configured(os.environ)
 DAILY_CAP = daily_cap_from_env(os.environ)
 LIMITER = Limiter(daily_cap=DAILY_CAP)
-TICKETS: Tickets[Target] = Tickets()
+TICKETS: Tickets[Target] = Tickets(ttl=live_service.ticket_life())
 IDENTIFY = live_service.Identifier()
 _DEMO_DIR = Path(tempfile.mkdtemp(prefix="payments-agent-demo-"))  # synthetic reports only
 
@@ -127,6 +128,14 @@ async def authorize_live(
 _PROGRESS = gr.Progress()  # Gradio fills a Progress default with the caller's progress bar
 
 
+def ticket_ready(ticket: str | None) -> dict[str, Any]:
+    """Runs when the slow event asks to join the queue: only a session holding an unexpired,
+    unused ticket gets a place. It only looks; run_ticketed redeems."""
+    ready = TICKETS.peek(ticket)
+    verdict: dict[str, Any] = gr.validate(ready, "" if ready else live_service.EXPIRED)
+    return verdict
+
+
 def run_ticketed(ticket: str | None, progress: gr.Progress = _PROGRESS) -> tuple[str, str]:
     """The slow step, started by a new ticket in the State."""
 
@@ -180,6 +189,7 @@ def _live_tab() -> None:
         )
         ticket.change(
             run_ticketed,
+            validator=ticket_ready,
             inputs=[ticket],
             outputs=[status, report],
             concurrency_limit=1,

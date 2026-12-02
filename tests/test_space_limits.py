@@ -30,9 +30,9 @@ def test_the_passcode_matches_only_itself() -> None:
 
 
 def test_a_short_configured_passcode_never_matches() -> None:
-    short = "x" * (live_limits.MIN_PASSCODE - 1)
+    long = "abcdefghij" + "x" * (live_limits.MIN_PASSCODE - 10)
+    short = long[:-1]
     assert not passcode_matches(short, short)
-    long = "x" * live_limits.MIN_PASSCODE
     assert passcode_matches(long, long)
 
 
@@ -124,7 +124,8 @@ def test_without_a_forwarded_header_a_public_peer_is_the_visitor() -> None:
         ({}, None),
         ({}, ""),
         ({"x-forwarded-for": "not-an-address"}, "81.2.69.142"),
-        ({"x-forwarded-for": "81.2.69.142, 10.0.0.9"}, "81.2.69.142"),
+        ({"x-forwarded-for": "10.0.0.8, 10.0.0.9"}, "81.2.69.142"),
+        ({"x-forwarded-for": "81.2.69.142, garbage, 10.0.0.9"}, "10.0.0.1"),
         ({"x-forwarded-for": " , "}, "10.0.0.1"),
     ],
 )
@@ -148,6 +149,101 @@ def test_tickets_are_single_use_and_expire() -> None:
     assert tickets.redeem(first) == "target-a"
     assert tickets.redeem(first) is None
     late = tickets.issue("target-c")
-    clock.now += live_limits.TICKET_SECONDS + 1
+    clock.now += tickets.ttl + 1
     assert tickets.redeem(late) is None
     assert tickets.redeem("") is None and tickets.redeem("made-up") is None
+
+
+def test_trailing_private_hops_are_skipped_but_nothing_left_of_the_visitor_counts() -> None:
+    visitor = client_key({"x-forwarded-for": "81.2.69.142"}, None, SALT)
+    hops = client_key({"x-forwarded-for": "81.2.69.142, 10.0.0.9, 127.0.0.1"}, None, SALT)
+    forged = client_key({"x-forwarded-for": "81.2.69.160, 81.2.69.142, 10.0.0.9"}, None, SALT)
+    assert visitor is not None and visitor == hops == forged
+
+
+@pytest.mark.parametrize(
+    ("passcode", "strong"),
+    [
+        ("abcdefghij" + "aaaaaa", True),  # 16 characters, 10 distinct
+        ("abcdefghi" + "aaaaaaa", False),  # 9 distinct
+        ("a" * 40, False),
+        ("abcdefghijklmno", False),  # 15 characters
+    ],
+)
+def test_a_passcode_needs_length_and_variety(passcode: str, strong: bool) -> None:
+    assert live_limits.passcode_strong(passcode) is strong
+    assert passcode_matches(passcode, passcode) is strong
+
+
+def test_the_ticket_life_covers_the_worst_wait_up_to_45_minutes() -> None:
+    depth = live_limits.LIVE_QUEUE_DEPTH
+    assert live_limits.ticket_ttl(100.0) == 100.0 * (depth + 1)
+    assert live_limits.ticket_ttl(540.0) == min(540.0 * (depth + 1), 2700.0)
+    assert live_limits.ticket_ttl(2040.0) == 2700.0
+
+
+def test_a_ticket_issued_while_a_run_holds_the_slot_redeems_after_300_s() -> None:
+    clock = Clock()
+    tickets: Tickets[str] = Tickets(clock=clock, ttl=live_limits.ticket_ttl(540.0))
+    waiting = tickets.issue("target")
+    clock.now += 300
+    assert tickets.redeem(waiting) == "target"
+
+
+def _reserved(limiter: Limiter, tickets: Tickets[str], client: str) -> str:
+    message, refund = limiter.reserve(client)
+    assert message is None
+    return tickets.issue("target", refund)
+
+
+def test_an_expired_unused_ticket_gives_the_run_back() -> None:
+    clock, wall = Clock(), Clock()
+    limiter = Limiter(daily_cap=1, clock=wall)
+    tickets: Tickets[str] = Tickets(clock=clock, ttl=60)
+    token = _reserved(limiter, tickets, "c1")
+    assert limiter.runs_today == 1 and limiter.take_run("c2") == live_limits.DAILY_FULL
+    clock.now += 61
+    assert tickets.redeem(token) is None
+    assert limiter.runs_today == 0 and limiter.take_run("c1") is None
+
+
+def test_expired_tickets_are_refunded_when_swept_and_only_once() -> None:
+    clock = Clock()
+    limiter = Limiter(daily_cap=5)
+    tickets: Tickets[str] = Tickets(clock=clock, ttl=60)
+    for _ in range(3):
+        _reserved(limiter, tickets, "c1")
+    clock.now += 61
+    assert tickets.waiting() == 0 and limiter.runs_today == 0
+    assert tickets.waiting() == 0 and limiter.runs_today == 0
+    for _ in range(5):
+        assert limiter.take_run("c1") is None  # the visitor's own count came back too
+
+
+def test_a_redeemed_ticket_keeps_its_run() -> None:
+    limiter = Limiter(daily_cap=5)
+    tickets: Tickets[str] = Tickets()
+    assert tickets.redeem(_reserved(limiter, tickets, "c1")) == "target"
+    assert limiter.runs_today == 1
+
+
+def test_a_refund_from_an_earlier_day_changes_nothing() -> None:
+    wall = Clock()
+    limiter = Limiter(daily_cap=5, clock=wall)
+    _, refund = limiter.reserve("c1")
+    wall.now += 86_400
+    assert limiter.take_run("c1") is None
+    refund()
+    assert limiter.runs_today == 1
+
+
+def test_peek_does_not_use_the_ticket() -> None:
+    clock = Clock()
+    tickets: Tickets[str] = Tickets(clock=clock, ttl=60)
+    token = tickets.issue("target")
+    assert tickets.peek(token) and tickets.peek(token)
+    assert not tickets.peek(None) and not tickets.peek("made-up")
+    assert tickets.redeem(token) == "target" and not tickets.peek(token)
+    late = tickets.issue("target")
+    clock.now += 61
+    assert not tickets.peek(late)

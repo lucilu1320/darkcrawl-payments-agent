@@ -20,7 +20,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 
 from live_limits import (
-    MIN_PASSCODE,
+    LIVE_QUEUE_DEPTH,
+    MAX_TICKET_SECONDS,
     WRONG_DELAY_S,
     WRONG_PASSCODE,
     Limiter,
@@ -28,10 +29,12 @@ from live_limits import (
     client_key,
     header_shape,
     passcode_matches,
+    passcode_strong,
+    ticket_ttl,
 )
 from publicsuffixlist import PublicSuffixList
 
-from payments_agent.config import ConfigError, Settings, Target
+from payments_agent.config import ANALYSIS_SECONDS, ConfigError, Settings, Target
 from payments_agent.darkcrawl import DarkCrawlAccessError, DarkCrawlClient
 from payments_agent.demo import DEMO_BRANDS, DEMO_DOMAIN, demo_client, demo_plan
 from payments_agent.llm import ClaudeModel
@@ -48,6 +51,7 @@ FAILED = "The check could not finish. Try again later."
 DONE = "Done."
 QUEUED = "Passcode accepted. The live check is queued; it can take a few minutes."
 EXPIRED = "This check has expired or was already used. Run it again."
+QUEUE_FULL = "The live queue is full. Try again in a few minutes."
 FRAME_HEIGHT_PX = 900
 
 _PSL = PublicSuffixList()  # the pinned, bundled snapshot; no network
@@ -65,10 +69,20 @@ class LiveError(Exception):
 
 
 def live_configured(env: Mapping[str, str]) -> bool:
-    """True only when both keys are set and the passcode has at least MIN_PASSCODE characters
-    (values are never read out)."""
+    """True only when both keys are set and the passcode is strong: at least 16 characters, 10
+    of them different (values are never read out)."""
     keys = all(env.get(name, "").strip() for name in SECRET_NAMES)
-    return keys and len(env.get("DEMO_PASSCODE", "").strip()) >= MIN_PASSCODE
+    return keys and passcode_strong(env.get("DEMO_PASSCODE", "").strip())
+
+
+def ticket_life() -> float:
+    """How long an approved check may wait, from the run's own time limits; the 45-minute cap
+    when those settings cannot be read."""
+    try:
+        run_seconds = Settings.from_env().max_seconds + ANALYSIS_SECONDS
+    except ConfigError:
+        return MAX_TICKET_SECONDS
+    return ticket_ttl(run_seconds)
 
 
 def redact_secrets(text: str, env: Mapping[str, str] | None = None) -> str:
@@ -171,7 +185,8 @@ async def authorize(
     sleep: Sleep = asyncio.sleep,
 ) -> tuple[str, str | None]:
     """The fast step: (status line, ticket or None). Order: configuration, passcode, input,
-    caps, so a wrong passcode or a bad domain never spends a run. A wrong passcode waits
+    live queue, caps, so a refused request never spends a run. A ticket that expires unused
+    gives its run back. A wrong passcode waits
     WRONG_DELAY_S without holding any shared lock, so it never delays anyone else."""
     source = os.environ if env is None else env
     if not live_configured(source):
@@ -184,11 +199,14 @@ async def authorize(
         target = validate(domain, brand)
     except LiveError as exc:
         return str(exc), None
-    full = limiter.take_run(client)
+    if tickets.waiting() >= LIVE_QUEUE_DEPTH:
+        log.info("live check refused: queue full")
+        return QUEUE_FULL, None
+    full, refund = limiter.reserve(client)
     if full:
         log.info("live check refused: cap")
         return full, None
-    return QUEUED, tickets.issue(target)
+    return QUEUED, tickets.issue(target, refund)
 
 
 def run_ticket(ticket: str | None, tickets: Tickets[Target], *, stage: Stage) -> tuple[str, str]:
