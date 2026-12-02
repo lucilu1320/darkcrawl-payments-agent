@@ -16,8 +16,10 @@ from merchant_risk.config import (
     MAX_RESULTS_PER_CALL,
     Target,
 )
+from merchant_risk.coverage import check_for
 from merchant_risk.darkcrawl import (
     CaptureHit,
+    DarkCrawlAccessError,
     DarkCrawlClient,
     DarkCrawlError,
     LeakListing,
@@ -35,7 +37,7 @@ from merchant_risk.leakview import (
     listing_signal_text,
     time_left_text,
 )
-from merchant_risk.models import Signal
+from merchant_risk.models import Check, Signal
 from merchant_risk.privacy import find_violations
 from merchant_risk.signals import (
     UNTRUSTED_NOTE,
@@ -183,6 +185,7 @@ class ToolExecutor:
     deadline: float
     store: SignalStore = field(default_factory=SignalStore)
     context: list[str] = field(default_factory=list)
+    checks: list[Check] = field(default_factory=list)
     kipp_used: bool = False
     sleep: Callable[[float], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
@@ -203,12 +206,17 @@ class ToolExecutor:
         if handler is None:
             return ToolOutcome(f"Unknown tool {name!r}. Use only the tools listed.", True)
         try:
-            return handler(raw)
+            outcome = handler(raw)
         except (ValidationError, ToolInputError) as exc:
             detail = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
-            return ToolOutcome(f"Input refused: {detail}", True)
+            return ToolOutcome(f"Input refused: {detail}", True)  # no call was made
+        except DarkCrawlAccessError:
+            raise  # a refused key or account: the run stops, nothing is reported
         except DarkCrawlError as exc:
+            self.checks.append(check_for(name, raw, ok=False, detail=exc.code))
             return ToolOutcome(f"DarkCrawl call failed: {exc}", True)
+        self.checks.append(check_for(name, raw, ok=not outcome.is_error, detail="FAILED"))
+        return outcome
 
     def _guard(self, words: str) -> str:
         text = " ".join(words.split())

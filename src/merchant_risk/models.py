@@ -21,6 +21,7 @@ class Confidence(StrEnum):
 
 
 class RiskLevel(StrEnum):
+    UNKNOWN = "unknown"  # the checks that decide it did not run: never read as "none"
     NONE = "none"
     LOW = "low"
     ELEVATED = "elevated"
@@ -54,6 +55,16 @@ class Signal:
     date_kind: str = "fetched"
     facts: dict[str, str] = field(default_factory=dict)
     refs: tuple[str, ...] = ()  # capture ids and hosts it rests on, to match Kipp to a page
+
+
+@dataclass(frozen=True)
+class Check:
+    """One DarkCrawl call the run made, and whether it worked."""
+
+    kind: str  # leak | context | pages | telegram | index | kipp
+    label: str  # "Telegram search (shopwave.example)"
+    ok: bool
+    detail: str = ""  # DarkCrawl's error code when it failed
 
 
 @dataclass(frozen=True)

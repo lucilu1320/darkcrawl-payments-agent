@@ -5,11 +5,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from merchant_risk.agent import run_agent
+from merchant_risk.baseline import baseline_calls, run_baseline
 from merchant_risk.classify import classify
 from merchant_risk.config import ANALYSIS_SECONDS, Settings, Target
-from merchant_risk.controls import load_catalogue, plan_actions
+from merchant_risk.controls import Catalogue, load_catalogue, plan_actions
+from merchant_risk.coverage import coverage
 from merchant_risk.darkcrawl import DarkCrawlClient
 from merchant_risk.llm import ModelClient
+from merchant_risk.models import Action, Finding, RiskLevel
 from merchant_risk.report import Report, RunFacts, build_report
 from merchant_risk.risk import risk_level, risk_reason
 from merchant_risk.summary import write_summary
@@ -22,7 +25,7 @@ CLASSIFY_LABELS = {
 }
 SUMMARY_LABELS = {
     "model": "{who}, from the structured findings only",
-    "template": "fixed template from the structured findings",
+    "template": "fixed template, not the model",
 }
 
 
@@ -39,6 +42,14 @@ class Plan:
     analyst_label: str = "Claude"
 
 
+def _actions(findings: list[Finding], level: RiskLevel, catalogue: Catalogue) -> list[Action]:
+    """The catalogue's actions for the findings; with nothing found, the standing watch."""
+    if level is RiskLevel.NONE:
+        watch = catalogue.controls["MON-BRAND-WATCH"]
+        return [Action(control=watch, finding_ids=(), urgency=watch.urgency)]
+    return plan_actions(findings, catalogue)
+
+
 def run_check(
     target: Target,
     settings: Settings,
@@ -48,6 +59,7 @@ def run_check(
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Report:
+    """One check. Raises DarkCrawlAccessError (and writes nothing) when the key is refused."""
     executor = ToolExecutor(
         client=client,
         target=target,
@@ -55,7 +67,18 @@ def run_check(
         sleep=sleep,
         monotonic=monotonic,
     )
-    run = run_agent(plan.researcher, executor, target, settings, monotonic=monotonic)
+    base = baseline_calls(target)
+    baseline_log, baseline_text = run_baseline(executor, base)
+    run = run_agent(
+        plan.researcher,
+        executor,
+        target,
+        settings,
+        monotonic=monotonic,
+        already_used=len(base),
+        baseline_results=baseline_text,
+    )
+    cover = coverage(executor.checks)
     signals = executor.store.signals
     analysis_end = monotonic() + ANALYSIS_SECONDS  # its own budget, after research
 
@@ -66,8 +89,8 @@ def run_check(
         signals, target, model=plan.analyst, settings=settings, request_timeout=time_left()
     )
     catalogue = load_catalogue()
-    actions = plan_actions(result.findings, catalogue)
-    level = risk_level(result.findings)
+    level = RiskLevel.UNKNOWN if cover.unknown else risk_level(result.findings)
+    actions = _actions(result.findings, level, catalogue)
     summary, how = write_summary(
         target,
         level,
@@ -76,6 +99,8 @@ def run_check(
         model=plan.analyst,
         settings=settings,
         request_timeout=time_left(),
+        checked=cover.checked,
+        failed=cover.failed,
     )
     dropped = (
         [f"{executor.store.dropped} result(s) beyond the signal limit were not kept."]
@@ -92,12 +117,20 @@ def run_check(
         tool_calls=tuple(run.calls),
         stop_reason=run.stop,
         notes=tuple([*run.notes, *result.notes, *dropped]),
+        baseline_calls=baseline_log,
+        checks_total=cover.total,
+        checks_failed=cover.failed,
+    )
+    reason = (
+        "Not every check that decides the risk could run, so the risk level is unknown."
+        if level is RiskLevel.UNKNOWN
+        else risk_reason(result.findings)
     )
     return build_report(
         target,
         run=facts,
         risk=level,
-        risk_reason=risk_reason(result.findings),
+        risk_reason=reason,
         summary=summary,
         findings=tuple(result.findings),
         actions=tuple(actions),

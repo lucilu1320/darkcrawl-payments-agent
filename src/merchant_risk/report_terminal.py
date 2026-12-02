@@ -7,13 +7,22 @@ from rich.table import Table
 from rich.text import Text
 
 from merchant_risk.models import CATEGORY_LABELS, Finding
-from merchant_risk.report import Report, confidence_text, date_text, when_text
+from merchant_risk.report import (
+    Report,
+    cited_text,
+    confidence_text,
+    coverage_text,
+    date_text,
+    risk_label,
+    when_text,
+)
 
 LEVEL_STYLES = {
     "high": "bold white on red",
     "elevated": "bold black on dark_orange",
     "low": "bold white on grey42",
     "none": "bold white on green",
+    "unknown": "bold white on purple",
 }
 URGENCY_STYLES = {"now": "bold red", "this_week": "bold dark_orange", "watch": "grey62"}
 
@@ -52,7 +61,7 @@ def _actions_table(report: Report) -> Table:
             Text(c.title),
             c.effort,
             c.impact,
-            ", ".join(a.finding_ids),
+            cited_text(a),
         )
     return table
 
@@ -61,8 +70,10 @@ def print_report(report: Report, console: Console | None = None) -> None:
     out = console or Console()
     level = report.risk_level.value
     head = Text.assemble(
-        (f" {level.upper()} RISK ", LEVEL_STYLES[level]), "  ", (report.risk_reason, "bold")
+        (f" {risk_label(report)} ", LEVEL_STYLES[level]), "  ", (report.risk_reason, "bold")
     )
+    if report.checks_failed:
+        out.print(Text(coverage_text(report), style="bold dark_orange"))
     title = f"{report.merchant_name} ({report.merchant_domain})"
     out.print(
         Panel(

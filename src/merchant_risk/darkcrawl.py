@@ -156,17 +156,42 @@ class AgentStatus(_Model):
 _CODE_RE = re.compile(r"^[A-Z][A-Z_]{1,39}$")
 
 
+class DarkCrawlAccessError(DarkCrawlError):
+    """The key or the account cannot be used (401, 402, or an account-level 403). A run must
+    stop here: every later call would fail the same way, and a report built on nothing would
+    read as "nothing found"."""
+
+
+# 403 codes about a single request's content, not about the key or the account
+_CONTENT_403 = {"BLOCKLISTED", "POLICY_FORBIDDEN", "SCRAPE_PROMPT_INJECTION_DETECTED"}
+
+
+def _access_error(status: int, code: str) -> DarkCrawlAccessError:
+    if status == 401:
+        message = (
+            "DarkCrawl refused the API key (HTTP 401): check DARKCRAWL_API_KEY and that this "
+            "key may call the public API"
+        )
+    elif status == 402:
+        message = f"DarkCrawl refused the call (HTTP 402 {code}): the plan's limit is used up"
+    else:
+        message = f"DarkCrawl refused access (HTTP 403 {code}): check the account and its plan"
+    return DarkCrawlAccessError(message, status=status, code=code)
+
+
 def _error_from(status: int, body: bytes) -> DarkCrawlError:
     """DarkCrawl's status and error code only. The envelope's free-text `error` is never kept:
     it can carry text from a page, and this message reaches the model and the report."""
     if status == 401:
-        return DarkCrawlError("DarkCrawl refused the API key", status=401, code="UNAUTHORIZED")
+        return _access_error(401, "UNAUTHORIZED")
     try:
         parsed = json.loads(body)
     except ValueError:
         parsed = None
     raw = str(parsed.get("code", "")) if isinstance(parsed, dict) else ""
     code = raw if _CODE_RE.match(raw) else "HTTP_ERROR"
+    if status == 402 or (status == 403 and code not in _CONTENT_403):
+        return _access_error(status, code)
     return DarkCrawlError(f"DarkCrawl answered HTTP {status} {code}", status=status, code=code)
 
 

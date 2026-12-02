@@ -74,7 +74,9 @@ def test_the_demo_report_has_every_class_and_a_high_risk() -> None:
     report = _run()
     assert report.risk_level is RiskLevel.HIGH
     assert {f.category for f in report.findings} == set(Category)
-    assert report.stop_reason == "finished" and len(report.tool_calls) == 8
+    assert report.stop_reason == "finished"
+    assert len(report.baseline_calls) == 5 and len(report.tool_calls) == 4
+    assert report.checks_total == 9 and report.checks_failed == ()
 
 
 def test_every_action_cites_existing_findings() -> None:

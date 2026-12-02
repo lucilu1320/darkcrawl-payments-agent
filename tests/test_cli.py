@@ -17,7 +17,7 @@ def test_demo_writes_both_reports(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     md = (tmp_path / "report.md").read_text()
     html = (tmp_path / "report.html").read_text()
-    assert "Risk level: HIGH" in md and "high risk" in html
+    assert "Risk: HIGH RISK" in md and "HIGH RISK" in html
     assert find_violations(md) == [] and find_violations(visible_text(html)) == []
     assert "HIGH RISK" in result.output
 

@@ -191,7 +191,7 @@ def test_template_summary_and_model_summary_checks() -> None:
 
 def test_nothing_found_never_reads_as_safe() -> None:
     summary = template_summary(TARGET, RiskLevel.NONE, [], [])
-    assert "not a statement that the merchant is safe" in summary
+    assert "Not found is not safe" in summary
 
 
 def _one(signal: Signal, category: str, confidence: str, description: str = "d") -> Finding:

@@ -6,7 +6,6 @@ wall-clock budget, and a cap on turns. The model only gathers here; classificati
 the risk level and the summary are later, separate steps.
 """
 
-import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -14,6 +13,7 @@ from typing import Any
 
 from anthropic.types.beta import BetaMessage
 
+from merchant_risk.baseline import describe_call
 from merchant_risk.config import Settings, Target
 from merchant_risk.llm import MODEL_TIMEOUT_S, ModelClient, ModelError
 from merchant_risk.tools import TOOL_DEFS, ToolExecutor
@@ -23,10 +23,11 @@ team. Gather dark-web signals about ONE merchant with the DarkCrawl tools, then 
 classify, score or recommend anything here: later steps do that from what you gather.
 
 How to work:
-- Start with check_leak_sites for the merchant's domain. Search stored pages and Telegram for the \
-domain, then for the brand name. Use search_onion_index for fake checkout or login pages. If a \
-leak listing is found, call leak_site_context. Ask Kipp at most once, and only when one specific \
-detail would change how serious a finding is.
+- The tool has already run the baseline checks itself (the leak-site check for the domain, and \
+stored-page and Telegram searches for the domain and every brand name); their results are in \
+the first message. Do not repeat them. Follow up instead: search_onion_index for fake checkout \
+or login pages, other phrasings of the brand, leak_site_context if a leak listing was found, and \
+Kipp at most once, only when one specific detail would change how serious a finding is.
 - You have at most {max_calls} tool calls. Stop as soon as more searching is unlikely to find \
 anything new, and reply with one short sentence saying you are done.
 
@@ -40,17 +41,20 @@ emails, card numbers or credentials.
 - A ransomware listing is the group's claim, never a confirmed breach."""
 
 
-def system_prompt(settings: Settings) -> str:
-    return _SYSTEM.format(max_calls=settings.max_tool_calls)
+def system_prompt(settings: Settings, max_calls: int | None = None) -> str:
+    return _SYSTEM.format(max_calls=settings.max_tool_calls if max_calls is None else max_calls)
 
 
-def opening_message(target: Target) -> str:
+def opening_message(target: Target, baseline_results: str = "") -> str:
     brands = ", ".join(target.brands) or "(none given)"
-    return (
+    opening = (
         "Check this merchant for dark-web signals that matter for payments. These details come "
         f"from the operator, not from the dark web.\nMerchant domain: {target.domain}\n"
         f"Brand names: {brands}"
     )
+    if not baseline_results:
+        return opening
+    return f"{opening}\n\nBaseline checks already run by the tool:\n\n{baseline_results}"
 
 
 @dataclass
@@ -60,12 +64,6 @@ class AgentRun:
     turns: int = 0
     calls: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
-
-
-def _describe(name: str, raw: dict[str, Any]) -> str:
-    """`search_stored_pages(query="shopwave", source="pages")` for the run log, values cut."""
-    args = ", ".join(f"{k}={json.dumps(str(v)[:60])}" for k, v in sorted(raw.items()))
-    return f"{name}({args})"
 
 
 def _tool_results(
@@ -86,7 +84,7 @@ def _tool_results(
             text, is_error = "Tool-call limit reached; no more calls in this run.", True
         else:
             run.tool_calls += 1
-            run.calls.append(_describe(block.name, raw))
+            run.calls.append(describe_call(block.name, raw))
             outcome = executor.run(block.name, raw)
             text, is_error = outcome.text, outcome.is_error
         results.append(
@@ -102,12 +100,20 @@ def run_agent(
     settings: Settings,
     *,
     monotonic: Callable[[], float] = time.monotonic,
+    already_used: int = 0,
+    baseline_results: str = "",
 ) -> AgentRun:
     """Let the model gather signals until it stops or a limit is hit. Never raises on a model
-    failure: the run keeps what was gathered and says why it stopped."""
+    failure: the run keeps what was gathered and says why it stopped. The baseline's calls
+    (`already_used`) count toward the same cap."""
     run = AgentRun()
-    messages: list[dict[str, Any]] = [{"role": "user", "content": opening_message(target)}]
-    max_turns = settings.max_tool_calls + 4
+    cap = max(0, settings.max_tool_calls - already_used)
+    if cap == 0:
+        run.stop = "tool_limit"
+        return run
+    opening = opening_message(target, baseline_results)
+    messages: list[dict[str, Any]] = [{"role": "user", "content": opening}]
+    max_turns = cap + 4
     while True:
         remaining = executor.deadline - monotonic()
         if remaining <= 0:
@@ -120,7 +126,7 @@ def run_agent(
         try:
             response = model.create(
                 max_tokens=16000,
-                system=system_prompt(settings),
+                system=system_prompt(settings, cap),
                 tools=TOOL_DEFS,
                 messages=messages,
                 thinking={"type": "adaptive"},
@@ -147,12 +153,10 @@ def run_agent(
         messages.append(
             {
                 "role": "user",
-                "content": _tool_results(
-                    response, executor, run, settings.max_tool_calls, monotonic
-                ),
+                "content": _tool_results(response, executor, run, cap, monotonic),
             }
         )
-        if run.tool_calls >= settings.max_tool_calls:
+        if run.tool_calls >= cap:
             run.stop = "tool_limit"
             break
         if monotonic() >= executor.deadline:

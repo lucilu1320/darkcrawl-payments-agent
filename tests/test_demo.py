@@ -2,15 +2,29 @@
 
 import json
 
+from merchant_risk.agent import run_agent
+from merchant_risk.baseline import baseline_calls, run_baseline
 from merchant_risk.classify import FINDINGS_SCHEMA, classify
 from merchant_risk.config import Settings, Target
-from merchant_risk.demo import DEMO_MODE, ReplayModel, demo_client, demo_plan
+from merchant_risk.demo import DEMO_MODE, ReplayModel, ScriptedModel, demo_client, demo_plan
 from merchant_risk.models import Category, Confidence, Finding, RiskLevel, Signal
 from merchant_risk.pipeline import run_check
 from merchant_risk.report import Report
-from tests.test_classify import demo_signals
+from merchant_risk.tools import ToolExecutor
 
 TARGET = Target.parse("shopwave.example", ["ShopWave"])
+
+
+def demo_signals() -> list[Signal]:
+    """The signals exactly as the demo gathers them: the code's baseline, then the scripted
+    follow-ups, so ids match the recorded answers."""
+    executor = ToolExecutor(
+        client=demo_client(), target=TARGET, deadline=1e12, sleep=lambda _: None
+    )
+    calls = baseline_calls(TARGET)
+    run_baseline(executor, calls)
+    run_agent(ScriptedModel(), executor, TARGET, Settings(), already_used=len(calls))
+    return executor.store.signals
 
 
 def _demo_report() -> Report:

@@ -57,6 +57,9 @@ class Report:
     tool_calls: tuple[str, ...]
     stop_reason: str
     notes: tuple[str, ...]
+    baseline_calls: tuple[str, ...] = ()
+    checks_total: int = 0
+    checks_failed: tuple[str, ...] = ()
 
     @property
     def relevant(self) -> tuple[Finding, ...]:
@@ -80,6 +83,9 @@ class RunFacts:
     tool_calls: tuple[str, ...]
     stop_reason: str
     notes: tuple[str, ...]
+    baseline_calls: tuple[str, ...] = ()
+    checks_total: int = 0
+    checks_failed: tuple[str, ...] = ()
 
 
 def build_report(
@@ -116,10 +122,36 @@ def build_report(
         tool_calls=tuple(clean(x) for x in run.tool_calls),
         stop_reason=run.stop_reason,
         notes=tuple(clean(x) for x in run.notes),
+        baseline_calls=tuple(clean(x) for x in run.baseline_calls),
+        checks_total=run.checks_total,
+        checks_failed=tuple(clean(x) for x in run.checks_failed),
     )
 
 
+def risk_label(report: Report) -> str:
+    """`HIGH RISK`; `NO FINDINGS` (never "none risk"); `INCOMPLETE — CHECK FAILED` when the
+    checks that decide the level did not run."""
+    if report.risk_level is RiskLevel.UNKNOWN:
+        return "INCOMPLETE — CHECK FAILED"
+    if report.risk_level is RiskLevel.NONE:
+        return "NO FINDINGS"
+    return f"{report.risk_level.value.upper()} RISK"
+
+
+def coverage_text(report: Report) -> str:
+    """`Partial: 1 of 9 checks failed: Telegram search (shopwave): TELEGRAM_UNAVAILABLE.`"""
+    if not report.checks_failed:
+        return ""
+    n, total = len(report.checks_failed), report.checks_total
+    return f"Partial: {n} of {total} checks failed: {'; '.join(report.checks_failed)}."
+
+
 REVIEW_TEXT = "needs human review"
+
+
+def cited_text(action: Action) -> str:
+    """The findings behind an action, or `standing watch` when nothing was found."""
+    return ", ".join(action.finding_ids) or "standing watch"
 
 
 def when_text(action: Action) -> str:
@@ -151,7 +183,7 @@ def _actions_md(report: Report) -> list[str]:
         c = a.control
         lines.append(
             f"| {i} | {when_text(a)} | **{_cell(c.title)}** `{c.id}` | {c.effort} "
-            f"| {c.impact} | {', '.join(a.finding_ids)} |"
+            f"| {c.impact} | {cited_text(a)} |"
         )
     lines += ["", "Why each action:", ""]
     lines += [
@@ -180,7 +212,8 @@ def render_markdown(report: Report) -> str:
         f"Generated {report.generated_at} · Mode: {report.mode} · "
         f"Control catalogue {report.catalogue_version}",
         "",
-        f"## Risk level: {report.risk_level.value.upper()}",
+        *([f"**{coverage_text(report)}**", ""] if report.checks_failed else []),
+        f"## Risk: {risk_label(report)}",
         "",
         report.risk_reason,
         "",
@@ -212,7 +245,9 @@ def render_markdown(report: Report) -> str:
     lines += [
         "## How this report was made",
         "",
-        f"- Research: {report.research}; {len(report.tool_calls)} tool call(s); "
+        f"- Baseline (run by code before the model): {len(report.baseline_calls)} call(s).",
+        *(f"  - `{call}`" for call in report.baseline_calls),
+        f"- Research: {report.research}; {len(report.tool_calls)} further tool call(s); "
         f"stopped: {report.stop_reason}.",
         *(f"  - `{call}`" for call in report.tool_calls),
         f"- Classification: {report.classification}.",

@@ -3,6 +3,7 @@ dark-web text); the result is masked and checked, and a fixed template takes ove
 fails or the text does not pass."""
 
 import json
+import re
 from collections import Counter
 from collections.abc import Sequence
 
@@ -53,6 +54,27 @@ def _facts(
     return json.dumps(payload, indent=1)
 
 
+NO_FINDINGS_TEMPLATE = (
+    "No findings in DarkCrawl's data for {name} (checked: {checked}). Not found is not safe: it "
+    "means DarkCrawl's data did not show the merchant."
+)
+INCOMPLETE_TEMPLATE = (
+    "The check of {name} is incomplete: {failed}. The risk level could not be set; run the check "
+    "again once these work. Not found is not safe."
+)
+# Reassurance a summary may not give when nothing was found or not every check ran.
+_REASSURANCE_RE = re.compile(
+    r"\b(?:no risk|not at risk|risk[- ]free|(?<!not )safe\b|nothing to worry|"
+    r"(?:do|does|did) not need to (?:take|act|do)|no (?:immediate |further )?(?:steps|action)s?"
+    r"(?: (?:is|are))?(?: needed| required| necessary| recommended)?\b|no steps)",
+    re.IGNORECASE,
+)
+
+
+def reassures(text: str) -> bool:
+    return _REASSURANCE_RE.search(text) is not None
+
+
 def template_summary(
     target: Target, level: RiskLevel, findings: Sequence[Finding], actions: Sequence[Action]
 ) -> str:
@@ -60,8 +82,8 @@ def template_summary(
     if not counted:
         return (
             f"Risk level: {level.value}. DarkCrawl's data held nothing about {target.display_name} "
-            "that calls for a payment control. That is not a statement that the merchant is safe: "
-            "it means the leak sites, pages and channels DarkCrawl tracks did not show it."
+            "that calls for a payment control. Not found is not safe: it means the leak sites, "
+            "pages and channels DarkCrawl tracks did not show it."
         )
     parts = [f"{n} {CATEGORY_LABELS[c].lower()}" for c, n in counted.most_common()]
     now = [a.control.title for a in actions if (a.urgency or a.control.urgency) == "now"][:3]
@@ -80,8 +102,10 @@ def template_summary(
     )
 
 
-def _usable(text: str) -> bool:
-    return bool(text.strip()) and not find_violations(text)
+def _usable(text: str, *, guarded: bool) -> bool:
+    if not text.strip() or find_violations(text):
+        return False
+    return not (guarded and reassures(text))
 
 
 def write_summary(
@@ -93,8 +117,21 @@ def write_summary(
     model: ModelClient | None = None,
     settings: Settings | None = None,
     request_timeout: float = ANALYSIS_SECONDS,
+    checked: str = "",
+    failed: tuple[str, ...] = (),
 ) -> tuple[str, str]:
-    """The summary and how it was written (`model` or `template`)."""
+    """The summary and how it was written (`model` or `template`).
+
+    With nothing relevant found, or the risk unknown, the summary is a fixed template and the
+    model is not asked. When only some checks ran, a model summary that reassures ("no risk",
+    "does not need to take any steps") is refused and the template is used instead."""
+    relevant = [f for f in findings if f.category is not Category.NOISE]
+    if level is RiskLevel.UNKNOWN:
+        failed_text = "; ".join(failed) or "the leak-site check did not run"
+        return INCOMPLETE_TEMPLATE.format(name=target.display_name, failed=failed_text), "template"
+    if not relevant:
+        text = NO_FINDINGS_TEMPLATE.format(name=target.display_name, checked=checked or "none")
+        return text, "template"
     fallback = template_summary(target, level, findings, actions)
     if model is None:
         return fallback, "template"
@@ -112,4 +149,4 @@ def write_summary(
     if response.stop_reason in {"refusal", "max_tokens"}:
         return fallback, "template"
     text = strip_foreign(text_of(response), target)[:SUMMARY_CHARS]
-    return (text, "model") if _usable(text) else (fallback, "template")
+    return (text, "model") if _usable(text, guarded=bool(failed)) else (fallback, "template")

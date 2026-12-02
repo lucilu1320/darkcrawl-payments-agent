@@ -9,15 +9,24 @@ from html import escape
 from merchant_risk.branding import APP_TITLE, DATA_CREDIT
 from merchant_risk.leakview import LEAK_GUIDANCE
 from merchant_risk.models import CATEGORY_LABELS, Finding
-from merchant_risk.report import SAFETY_LINES, Report, confidence_text, date_text, when_text
+from merchant_risk.report import (
+    SAFETY_LINES,
+    Report,
+    cited_text,
+    confidence_text,
+    coverage_text,
+    date_text,
+    risk_label,
+    when_text,
+)
 
 _CSS = """
 :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1b;--muted:#5f5f5a;--line:#e3e2dc;--code:#f0efe9;
 --high:#b42318;--elevated:#b54708;--low:#475467;--none:#067647;--now:#b42318;--week:#b54708;
---watch:#475467}
+--watch:#475467;--unknown:#6941c6}
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1d1d1b;--ink:#ecebe6;
 --muted:#a3a29b;--line:#34332f;--code:#2a2926;--high:#f97066;--elevated:#fdb022;--low:#98a2b3;
---none:#47cd89;--now:#f97066;--week:#fdb022;--watch:#98a2b3}}
+--none:#47cd89;--now:#f97066;--week:#fdb022;--watch:#98a2b3;--unknown:#b692f6}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
 font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 main{max-width:1040px;margin:0 auto;padding:32px 16px 48px}
@@ -29,6 +38,9 @@ h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 12px}
 letter-spacing:.06em;text-transform:uppercase;font-size:14px}
 .b-high{background:var(--high)}.b-elevated{background:var(--elevated)}
 .b-low{background:var(--low)}.b-none{background:var(--none)}
+.b-unknown{background:var(--unknown)}
+.partial{margin:16px 0 0;padding:10px 14px;border-radius:8px;border:1px solid var(--elevated);
+font-weight:600}
 .reason{font-weight:600;margin:0 0 6px}.summary{margin:0}
 table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);
 border-radius:10px;overflow:hidden;font-size:14px}
@@ -63,7 +75,7 @@ def _actions(report: Report) -> str:
             f"{_e(when_text(a))}</td>"
             f"<td><strong>{_e(c.title)}</strong> <code>{_e(c.id)}</code>"
             f"<div class='why'>{_e(c.why)}</div></td><td>{_e(c.effort)}</td>"
-            f"<td>{_e(c.impact)}</td><td>{_e(', '.join(a.finding_ids))}</td></tr>"
+            f"<td>{_e(c.impact)}</td><td>{_e(cited_text(a))}</td></tr>"
         )
     head = (
         "<tr><th>#</th><th>When</th><th>Action</th><th>Effort</th><th>Impact</th>"
@@ -87,9 +99,12 @@ def _findings(findings: tuple[Finding, ...]) -> str:
 
 
 def _how(report: Report) -> str:
+    base = "".join(f"<li><code>{_e(c)}</code></li>" for c in report.baseline_calls)
     calls = "".join(f"<li><code>{_e(c)}</code></li>" for c in report.tool_calls)
     items = [
-        f"Research: {_e(report.research)}; {len(report.tool_calls)} tool call(s); "
+        f"Baseline (run by code before the model): {len(report.baseline_calls)} call(s)."
+        f"<ul>{base}</ul>",
+        f"Research: {_e(report.research)}; {len(report.tool_calls)} further tool call(s); "
         f"stopped: {_e(report.stop_reason)}.<ul>{calls}</ul>",
         f"Classification: {_e(report.classification)}.",
         f"Summary: {_e(report.summary_method)}.",
@@ -112,6 +127,7 @@ def render_html(report: Report) -> str:
     )
     context = "".join(f"<li>{_e(x)}</li>" for x in report.context) or "<li>None.</li>"
     title = f"{APP_TITLE}: {report.merchant_name}"
+    partial = f"<p class='partial'>{_e(coverage_text(report))}</p>" if report.checks_failed else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -121,7 +137,8 @@ def render_html(report: Report) -> str:
 <h1>{_e(report.merchant_name)} <span class="muted">({_e(report.merchant_domain)})</span></h1>
 <div class="meta">{_e(APP_TITLE)} · Generated {_e(report.generated_at)} · Mode: {_e(report.mode)}
  · Control catalogue {_e(report.catalogue_version)}</div>
-<section class="card risk"><div class="badge b-{_e(level)}">{_e(level)} risk</div>
+{partial}
+<section class="card risk"><div class="badge b-{_e(level)}">{_e(risk_label(report))}</div>
 <div><p class="reason">{_e(report.risk_reason)}</p><p class="summary">{_e(report.summary)}</p>
 </div></section>
 <h2>Prioritised actions</h2>

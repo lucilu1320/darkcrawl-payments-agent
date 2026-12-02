@@ -53,7 +53,7 @@ class Settings:
     model: str = DEFAULT_MODEL
     effort: str = "medium"
     base_url: str = DEFAULT_BASE_URL
-    max_tool_calls: int = 12
+    max_tool_calls: int = 24  # baseline calls count toward it; the model keeps at least 8
     max_seconds: int = 300
     fallback: bool | None = None  # None: on for models that take it (llm.supports_fallback)
     thinking: bool | None = None  # None: on for models that take adaptive thinking
@@ -76,7 +76,7 @@ class Settings:
             model=os.environ.get("MERCHANT_RISK_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
             effort=effort,
             base_url=_base_url(os.environ.get("DARKCRAWL_BASE_URL", DEFAULT_BASE_URL)),
-            max_tool_calls=_bounded_int("MERCHANT_RISK_MAX_TOOL_CALLS", 12, 1, 30),
+            max_tool_calls=_bounded_int("MERCHANT_RISK_MAX_TOOL_CALLS", 24, 1, 40),
             max_seconds=_bounded_int("MERCHANT_RISK_MAX_SECONDS", 300, 30, 1800),
             darkcrawl_key=os.environ.get("DARKCRAWL_API_KEY") or None,
         )

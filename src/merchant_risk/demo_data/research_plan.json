@@ -1,26 +1,48 @@
 {
-  "about": "Scripted research turns used ONLY in --demo mode, in place of Claude, so the demo runs offline with no keys. Each turn is one assistant message. It drives the same agent loop, tools and guards as live mode.",
+  "about": "Scripted research turns used ONLY in --demo mode, in place of Claude, so the demo runs offline with no keys. The code's baseline pass has already run the leak-site check and the stored-page and Telegram searches for the domain and the brand; these turns are the model's follow-ups. Each turn is one assistant message, driving the same agent loop, tools and guards as live mode.",
   "turns": [
-    {"text": "Starting with the leak library and stored searches for the domain.",
-     "tools": [
-       {"name": "check_leak_sites", "input": {"query": "shopwave.example", "min_confidence": "medium"}},
-       {"name": "search_stored_pages", "input": {"query": "shopwave.example", "source": "pages"}},
-       {"name": "search_stored_pages", "input": {"query": "shopwave.example", "source": "telegram"}}
-     ]},
-    {"text": "A leak listing and card offers came back. Checking the brand name and fake checkout pages.",
-     "tools": [
-       {"name": "search_stored_pages", "input": {"query": "shopwave", "source": "pages"}},
-       {"name": "search_onion_index", "input": {"query": "shopwave checkout phishing"}}
-     ]},
-    {"text": "Getting context on the group and its deadline.",
-     "tools": [
-       {"name": "leak_site_context", "input": {"kind": "countdowns"}},
-       {"name": "leak_site_context", "input": {"kind": "recent"}}
-     ]},
-    {"text": "One follow-up: when the card batch first appeared.",
-     "tools": [
-       {"name": "ask_kipp", "input": {"question": "When was the batch of shopwave.example checkout cards first posted on the card shop, and how many cards does it claim?"}}
-     ]},
-    {"text": "Done: further searches are unlikely to add anything new.", "tools": []}
+    {
+      "text": "The baseline found a leak listing and card offers. Checking for fake checkout pages.",
+      "tools": [
+        {
+          "name": "search_onion_index",
+          "input": {
+            "query": "shopwave checkout phishing"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Getting context on the group and its deadline.",
+      "tools": [
+        {
+          "name": "leak_site_context",
+          "input": {
+            "kind": "countdowns"
+          }
+        },
+        {
+          "name": "leak_site_context",
+          "input": {
+            "kind": "recent"
+          }
+        }
+      ]
+    },
+    {
+      "text": "One follow-up: when the card batch first appeared.",
+      "tools": [
+        {
+          "name": "ask_kipp",
+          "input": {
+            "question": "When was the batch of shopwave.example checkout cards first posted on the card shop, and how many cards does it claim?"
+          }
+        }
+      ]
+    },
+    {
+      "text": "Done: further searches are unlikely to add anything new.",
+      "tools": []
+    }
   ]
 }

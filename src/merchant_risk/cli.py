@@ -10,7 +10,7 @@ from rich.console import Console
 
 from merchant_risk.branding import APP_NAME, APP_TITLE
 from merchant_risk.config import ConfigError, Settings, Target
-from merchant_risk.darkcrawl import DarkCrawlClient
+from merchant_risk.darkcrawl import DarkCrawlAccessError, DarkCrawlClient
 from merchant_risk.demo import DEMO_BRANDS, DEMO_DOMAIN, demo_client, demo_plan
 from merchant_risk.llm import ClaudeModel
 from merchant_risk.pipeline import Plan, run_check
@@ -88,8 +88,11 @@ def check(
         target, settings, client, plan = setup(domain, brand or [])
     except ConfigError as exc:
         raise _fail(str(exc)) from exc
-    with client:
-        report = run_check(target, settings, client, plan)
+    try:
+        with client:
+            report = run_check(target, settings, client, plan)
+    except DarkCrawlAccessError as exc:
+        raise _fail(f"{exc}. No report was written.", 3) from exc
     try:
         md_path, html_path = write_reports(report, out)
     except PrivacyGateError as exc:
