@@ -50,6 +50,23 @@ def source_url(raw: str) -> str | None:
     return value if value.startswith("https://") and " " not in value else None
 
 
+# The DarkCrawl mark: an ink disc with a crescent-shaped hole (official geometry, 64-unit grid,
+# fill-rule evenodd, so the light is a true hole and the ink follows the text colour).
+MARK_PATH = (
+    "M4 32a28 28 0 1 0 56 0a28 28 0 1 0 -56 0Z"
+    "M22.53 11.04A23 23 0 1 0 49.47 46.96A23 23 0 0 1 22.53 11.04Z"
+)
+LOGO_HTML = (
+    f'<a href="{SITE_URL}" aria-label="DarkCrawl" style="display:inline-flex;align-items:center;'
+    'gap:10px;padding:0;color:inherit;text-decoration:none">'
+    '<svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true">'
+    f'<path fill="currentColor" fill-rule="evenodd" d="{MARK_PATH}"></path></svg>'
+    '<span style="font-weight:600;font-size:20px;letter-spacing:-0.01em">darkcrawl</span></a>'
+)
+
+# Lines the logo up with the title: the HTML block's own padding is removed for it alone.
+PAGE_CSS = ".dc-logo .html-container { padding: 0 !important; }"
+
 SOURCE = source_url(os.environ.get("SOURCE_URL", ""))
 LINKS = (f"[Source code]({SOURCE}) · " if SOURCE else "") + f"[DarkCrawl]({SITE_URL})"
 INTRO = (
@@ -207,6 +224,7 @@ def _live_tab() -> None:
 
 def build() -> gr.Blocks:
     with gr.Blocks(title=APP_TITLE, analytics_enabled=False, delete_cache=(3600, 3600)) as page:
+        gr.HTML(LOGO_HTML, js_on_load=None, padding=False, elem_classes=["dc-logo"])
         gr.Markdown(INTRO)
         _demo_tab()
         _live_tab()
@@ -228,4 +246,4 @@ demo = build()
 
 if __name__ == "__main__":
     configure_logging()
-    demo.launch(theme=THEME)
+    demo.launch(theme=THEME, css=PAGE_CSS)

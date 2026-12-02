@@ -371,3 +371,24 @@ def test_the_queue_validator_admits_only_a_live_ticket(monkeypatch: pytest.Monke
     assert app.ticket_ready(token)["is_valid"] is False
     slow = next(fn for fn in app.demo.fns.values() if fn.name == "run_ticketed")
     assert slow.validator is app.ticket_ready
+
+
+def test_the_darkcrawl_logo_sits_above_the_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    import re
+
+    app = _app(monkeypatch, {})
+    logo = app.LOGO_HTML
+    official = (
+        "M4 32a28 28 0 1 0 56 0a28 28 0 1 0 -56 0Z"
+        "M22.53 11.04A23 23 0 1 0 49.47 46.96A23 23 0 0 1 22.53 11.04Z"
+    )
+    assert f'd="{official}"' in logo and 'viewBox="0 0 64 64"' in logo
+    assert 'fill-rule="evenodd"' in logo and 'fill="currentColor"' in logo
+    assert 'href="https://darkcrawl.dev"' in logo and ">darkcrawl<" in logo
+    assert "<script" not in logo.lower() and "on" + "load" not in logo.lower()
+    assert re.findall(r"https?://[^\"'\s]+", logo) == ["https://darkcrawl.dev"]
+    blocks = [b for b in app.demo.blocks.values() if type(b).__name__ in {"HTML", "Markdown"}]
+    first, second = blocks[0], blocks[1]
+    assert type(first).__name__ == "HTML" and first.value == logo
+    assert second.value.startswith("# DarkCrawl AI Agent for Payments")
+    assert app.PAGE_CSS.startswith(".dc-logo ") and "dc-logo" in first.elem_classes
