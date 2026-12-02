@@ -1,0 +1,11 @@
+# The Space runs app.py with the vendored payments_agent copy (scripts/build_space.sh).
+# Gradio's version is also set by sdk_version in README.md; keep the two equal.
+gradio==6.33.0
+anthropic==2.16.0
+httpx==0.29.0
+publicsuffixlist==1.1.2.20261130
+pydantic==2.14.4
+python-dotenv==1.2.4
+pyyaml==6.0.4
+rich==15.0.0
+typer==0.29.3

@@ -10,3 +10,4 @@ reports/
 .ruff_cache/
 .hypothesis/
 dist/
+space/payments_agent/

@@ -72,6 +72,17 @@ uv run payments-agent check yourmerchant.com --brand "Your Brand"
 Keys are read from the environment or `.env`, never printed, never written to a report. A missing
 key is reported by name only.
 
+**Hosted "try it" page** (Hugging Face Spaces, Gradio). It has a demo tab that needs no keys,
+and a live tab that needs a passcode and has daily caps. Its rules and limits are in
+[space/README.md](space/README.md).
+
+```bash
+uv run --group space python space/app.py   # local run on http://127.0.0.1:7860
+./scripts/build_space.sh                   # copy the package into space/ before uploading
+```
+
+![The demo tab of the hosted page](docs/space-demo.png)
+
 ## Architecture
 
 ```mermaid
@@ -291,9 +302,9 @@ Step by step, what to look for in [`examples/report.md`](examples/report.md):
 ## Tests
 
 ```bash
-uv run pytest          # unit, integration and property tests, no network
-uv run ruff check src tests && uv run ruff format --check src tests
-uv run mypy            # strict
+uv run --group space pytest   # unit, integration and property tests, no network
+uv run --group space ruff check . && uv run ruff format --check src tests space
+uv run --group space mypy     # strict, the hosted page included
 ```
 
 The tests cover the DarkCrawl client against recorded responses, every class mapping to
@@ -365,6 +376,8 @@ src/payments_agent/
   demo.py           scripted research plan and ReplayModel for the offline demo
   demo_data/        synthetic DarkCrawl responses, research plan and recorded model answers
 examples/           the demo's report.md and report.html
+space/              the hosted page: app.py (layout), live_service.py (demo and live runs),
+                    live_limits.py (passcode, lockout, caps); scripts/build_space.sh vendors the package
 ```
 
 ## Credits

@@ -39,7 +39,9 @@ allowed-confusables = ["‹", "›", "…", "–"]
 [tool.mypy]
 python_version = "3.13"
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "space"]
+mypy_path = "space"
+exclude = ["^space/payments_agent/"]
 
 [dependency-groups]
 dev = [
@@ -48,4 +50,7 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261122",
+]
+space = [
+    "gradio>=6.33.0",
 ]
