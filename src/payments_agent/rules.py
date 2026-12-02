@@ -86,7 +86,10 @@ _NOUNS: tuple[tuple[Category, re.Pattern[str]], ...] = (
     ),
     (
         Category.CREDENTIAL_LEAK,
-        re.compile(r"\b(?:combo ?lists?|combos?|logins?|credentials?|passwords?|stealer logs?)\b"),
+        re.compile(
+            r"\b(?:combo ?lists?|combos?|logins?|credentials?|passwords?|stealer logs?|"
+            r"accounts)\b"
+        ),
     ),
     (
         Category.CUSTOMER_DATA_OFFERED,
@@ -272,9 +275,19 @@ def _clause(text: str, start: int, end: int) -> str:
     return text[left : min(rights) if rights else len(text)]
 
 
+# The brand used as a money-movement service: "PayTM Transfer", "Paytm cashout", "Paytm loads".
+_SERVICE_AFTER_RE = re.compile(
+    r"\s*(?:transfers?|cash\s*-?\s*outs?|loads?|loading|top\s*-?\s*ups?|to\s+bank|"
+    r"carding\s+methods?|methods?|exchange)\b"
+)
+
+
 def _as_payment_rail(text: str, start: int, end: int) -> bool:
-    """The mention at [start, end) names the brand as a way to pay: a payment phrase in the same
-    clause, or the brand in a list next to other payment rails ("BTC / Paytm / PayPal")."""
+    """The mention at [start, end) names the brand as a way to pay or to move money: a payment
+    phrase in the same clause, the brand in a list of payment rails ("BTC / Paytm / PayPal"), or
+    the brand followed by a money-movement word ("PayTM Transfer", "Paytm cashout")."""
+    if _SERVICE_AFTER_RE.match(text, end):
+        return True
     if _PAY_CONTEXT_RE.search(_clause(text, start, end)):
         return True
     before = re.search(rf"(?:{_RAILS}){_LIST_SEP}$", text[max(0, start - 30) : start])

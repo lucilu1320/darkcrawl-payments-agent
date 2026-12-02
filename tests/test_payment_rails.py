@@ -35,6 +35,12 @@ def _says(category: str) -> FakeModel:
     "body",
     [
         "Fresh CC with CVV, valid 90%, we accept Paytm and BTC",
+        "PayTM Transfer Archives - Buy CVV Dumps with PIN | Valid Fullz 2026 - cvvdump",
+        "Paytm cashout service, fresh cvv",
+        "Paytm cash-out and Paytm loads, cvv for sale",
+        "Paytm to bank method, fresh dumps, price per card",
+        "Paytm carding method 2026, fullz for sale",
+        "Paytm exchange, cvv in stock",
         "Dumps and fullz for sale. Payment methods: BTC, Paytm, USDT",
         "Selling cvv, price in shop, deposit via Paytm",
         "fresh cards with cvv, pay with Paytm/UPI",
@@ -52,6 +58,7 @@ def test_a_brand_named_as_a_payment_method_is_not_an_offer_of_its_data(body: str
     ("body", "category"),
     [
         ("Paytm customer database 3.4M rows for sale", Category.CUSTOMER_DATA_OFFERED),
+        ("Paytm accounts with balance for sale", Category.CREDENTIAL_LEAK),
         (
             "Paytm customer dump 2M rows for sale, we accept Paytm and BTC",
             Category.CUSTOMER_DATA_OFFERED,
