@@ -11,3 +11,6 @@ reports/
 .hypothesis/
 dist/
 space/payments_agent/
+
+# Demo host infrastructure: kept private in ~/darkcrawl-demo-infra, never in this public repo.
+infra/
